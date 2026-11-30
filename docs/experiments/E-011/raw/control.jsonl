@@ -1,0 +1,8 @@
+{"i":0,"name":"mail eklendi → EXISTS bildirilir","ok":true}
+{"i":1,"name":"mail silindi → EXPUNGE bildirilir","ok":false}
+{"i":2,"name":"mail silindi → EXISTS güncellenir","ok":false}
+{"i":3,"name":"aynı boyutta değişim (biri silindi biri geldi) bildirilir","ok":false}
+{"i":4,"name":"iki mail silindi → iki EXPUNGE","ok":false}
+{"i":5,"name":"değişiklik yoksa sessiz kalır","ok":true}
+{"i":6,"name":"yerel \\Seen korunur","ok":true}
+{"i":7,"name":"silinen mail yerel listeden çıkar","ok":false}

@@ -685,21 +685,29 @@ class ImapSession {
 		this.idlePollTimer = setInterval(async () => {
 			if (!this.selectedMailbox || !this.idleTag) return;
 			try {
-				const before = this.messages.length;
 				const fresh = await this.loadFolderMessages(this.selectedMailbox, true);
 
-				if (fresh.length > before) {
-					// Preserve local \Seen flags already reported to the client.
-					const seenIds = new Set(
-						this.messages.filter(m => m.unread !== 0).map(m => m.emailId)
-					);
-					for (const m of fresh) {
-						if (seenIds.has(m.emailId)) m.unread = 1;
-					}
-					this.messages = fresh;
-					this.send(`* ${fresh.length} EXISTS`);
-					this.send('* 1 RECENT');
+				// Yerel \Seen bayraklarını koru (istemciye bildirdiğimiz durum).
+				const seenIds = new Set(
+					this.messages.filter(m => m.unread !== 0).map(m => m.emailId)
+				);
+				for (const m of fresh) {
+					if (seenIds.has(m.emailId)) m.unread = 1;
 				}
+
+				// Silinenleri EXPUNGE ile bildir (azalan sıra: önceki numaralar kaymasın).
+				const freshIds = new Set(fresh.map(m => m.emailId));
+				const removed = this.messages
+					.map((m, idx) => ({ id: m.emailId, seq: idx + 1 }))
+					.filter(x => !freshIds.has(x.id))
+					.sort((a, b) => b.seq - a.seq);
+
+				if (removed.length === 0 && fresh.length === this.messages.length) return;
+
+				for (const r of removed) this.send(`* ${r.seq} EXPUNGE`);
+				this.messages = fresh;
+				// EXISTS mutlak sayıdır; EXPUNGE'lardan sonra göndermek güvenli.
+				this.send(`* ${fresh.length} EXISTS`);
 			} catch (err) {
 				console.error('[imap] IDLE poll failed:', err.message);
 			}
