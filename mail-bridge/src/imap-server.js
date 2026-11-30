@@ -11,6 +11,12 @@ const {
 
 const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN AUTH=LOGIN ID IDLE LITERAL+ UNSELECT NAMESPACE';
 
+// İstemci kontrollü girdi sınırları (E-005). Köprü 128 MB RAM bütçesiyle
+// çalışır; SMTP'de MAX_DATA_BYTES var, burada karşılığı yoktu: kimlik
+// doğrulamasından önce bile tek bağlantı süreci OOM'a sürükleyebiliyordu.
+const MAX_LINE_BYTES = 64 * 1024;            // CRLF'e kadar tek komut satırı
+const MAX_LITERAL_BYTES = 1024 * 1024;       // APPEND dışı literal gövdesi
+
 const MAILBOXES = [
 	{ name: 'INBOX', type: 0, attrs: '\\HasNoChildren' },
 	{ name: 'Sent', type: 1, attrs: '\\HasNoChildren \\Sent' },
@@ -249,6 +255,20 @@ class ImapSession {
 		}
 	}
 
+	/**
+	 * Sınırı aşan istemci girdisinde: hata bildir, tamponu boşalt, bağlantıyı
+	 * kapat. Aynı akışta devam etmek, kalan baytları komut sanıp ayrıştırmak
+	 * olurdu. Ölçüm: docs/experiments/E-005.md
+	 */
+	rejectOversized(reason) {
+		this.send('* BYE ' + reason);
+		this.buffer = Buffer.alloc(0);
+		this.pendingLine = '';
+		this.literalChunks = [];
+		this.literalRemaining = 0;
+		this.socket.destroy();
+	}
+
 	async consumeBuffer() {
 		while (this.buffer.length > 0) {
 
@@ -301,10 +321,20 @@ class ImapSession {
 				sepLen = 1;
 			}
 
-			if (lineEnd === -1) break;
+			if (lineEnd === -1) {
+				// Satır sonu gelmeden tampon sınırı aştıysa bağlantıyı düşür.
+				if (this.buffer.length + this.pendingLine.length > MAX_LINE_BYTES) {
+					this.rejectOversized('command line too long');
+				}
+				break;
+			}
 
 			const linePart = this.buffer.subarray(0, lineEnd).toString('utf8');
 			this.buffer = this.buffer.subarray(lineEnd + sepLen);
+			if (lineEnd + this.pendingLine.length > MAX_LINE_BYTES) {
+				this.rejectOversized('command line too long');
+				break;
+			}
 			const fullLine = this.pendingLine + linePart;
 
 			// Check for IMAP literal marker {N} or {N+} at end of line
@@ -324,6 +354,14 @@ class ImapSession {
 					if (!litMatch[2]) {
 						this.send('+ Ready for literal data');
 					}
+					continue;
+				}
+
+				// APPEND gövdesi akıtılıp atıldığı için sınırsız kalabilir; diğer
+				// literaller RAM'de biriktiğinden duyuru anında reddedilir.
+				if (literalSize > MAX_LITERAL_BYTES) {
+					this.pendingLine = '';
+					this.rejectOversized(`literal too large (max ${MAX_LITERAL_BYTES} bytes)`);
 					continue;
 				}
 

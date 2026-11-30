@@ -1,0 +1,8 @@
+{"i":0,"name":"aşırı literal duyurusu reddedilir (RAM’e alınmaz)","ok":true}
+{"i":1,"name":"CRLF’siz dev satır sınırlanır","ok":true}
+{"i":2,"name":"sınırın hemen altındaki literal kabul edilir","ok":true}
+{"i":3,"name":"sınırın hemen üstündeki literal reddedilir","ok":true}
+{"i":4,"name":"APPEND gövdesi RAM’e alınmadan boşaltılır","ok":true}
+{"i":5,"name":"APPEND dışı normal komut etkilenmez","ok":true}
+{"i":6,"name":"uzun ama sınır içi komut satırı işlenir","ok":true}
+{"i":7,"name":"sınırı aşan satır bağlantıyı kapatır","ok":true}
