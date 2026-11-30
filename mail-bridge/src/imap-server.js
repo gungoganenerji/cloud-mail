@@ -17,6 +17,10 @@ const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN AUTH=LOGIN ID IDLE LITERAL+ UNSELECT 
 const MAX_LINE_BYTES = 64 * 1024;            // CRLF'e kadar tek komut satırı
 const MAX_LITERAL_BYTES = 1024 * 1024;       // APPEND dışı literal gövdesi
 const MAX_AUTH_ATTEMPTS = 5;                 // bağlantı başına kimlik denemesi (E-018)
+// E-022: MIME önbelleği bayt bütçesiyle sınırlanır. Girdi sayısı belleği
+// belirlemiyordu; 128 MB süreç bütçesinin yarısı tek oturuma ayrıldı.
+const MAX_MIME_CACHE_BYTES = 64 * 1024 * 1024;
+const MAX_MIME_CACHE_ENTRIES = 20;
 
 const MAILBOXES = [
 	{ name: 'INBOX', type: 0, attrs: '\\HasNoChildren' },
@@ -205,6 +209,7 @@ class ImapSession {
 		this.deletedUids = new Set();
 		this.folderCache = new Map(); // type -> { ts, messages }
 		this.mimeCache = new Map(); // emailId -> Promise<mime> (cleared on folder switch)
+		this.mimeCacheBytes = new Map(); // emailId -> çözülmüş MIME boyutu (E-022)
 		this.uidNextHighWater = new Map(); // type -> UIDNEXT yüksek-su işareti (E-013)
 		this.idleTag = null;
 		this.idleTimer = null;
@@ -255,6 +260,7 @@ class ImapSession {
 			if (this.idleTimer) clearInterval(this.idleTimer);
 			if (this.idlePollTimer) clearInterval(this.idlePollTimer);
 			this.mimeCache.clear();
+			this.mimeCacheBytes.clear();
 			this.folderCache.clear();
 		});
 	}
@@ -563,6 +569,7 @@ class ImapSession {
 				this.selectedMailbox = null;
 				this.messages = [];
 				this.mimeCache.clear();
+				this.mimeCacheBytes.clear();
 				this.state = 'AUTH';
 				this.send(`${tag} OK UNSELECT completed`);
 				return;
@@ -601,6 +608,7 @@ class ImapSession {
 				this.selectedMailbox = null;
 				this.messages = [];
 				this.mimeCache.clear();
+				this.mimeCacheBytes.clear();
 				this.state = 'AUTH';
 				this.send(`${tag} OK CLOSE completed`);
 				return;
@@ -761,6 +769,7 @@ class ImapSession {
 		}
 
 		this.mimeCache.clear();
+		this.mimeCacheBytes.clear();
 		this.deletedUids.clear();
 		this.messages = await this.loadFolderMessages(mailbox, true);
 		this.selectedMailbox = mailbox;
@@ -945,8 +954,9 @@ class ImapSession {
 	}
 
 	/**
-	 * Returns a cached Promise<mime> so concurrent FETCHes share one build and
-	 * the cache stays bounded for the 128 MB RAM budget.
+	 * Returns a cached Promise<mime> so concurrent FETCHes share one build.
+	 * Önbellek bayt bütçesiyle sınırlanır (E-022): girdi sayısı belleği
+	 * belirlemiyordu — 20 girdi × 10 MB ek = 200 MB, 128 MB bütçesinin üstü.
 	 */
 	getMime(msg) {
 		let promise = this.mimeCache.get(msg.emailId);
@@ -956,14 +966,30 @@ class ImapSession {
 				console.error('[imap] buildRawMime failed:', err.message);
 				return buildRawMime(msg, null, this.config.cloudMailUrl);
 			});
-			// Keep mimeCache bounded for 128 MB RAM limit
-			if (this.mimeCache.size > 20) {
-				const oldestKey = this.mimeCache.keys().next().value;
-				this.mimeCache.delete(oldestKey);
-			}
+			// Boyut ancak çözülünce bilinir; çözülünce bütçe yeniden uygulanır.
+			promise.then(mime => {
+				this.mimeCacheBytes.set(msg.emailId, mime.raw.length);
+				this.evictMimeCache();
+			}).catch(() => {});
 			this.mimeCache.set(msg.emailId, promise);
 		}
 		return promise;
+	}
+
+	evictMimeCache() {
+		// Map ekleme sırasını korur: ilk anahtar en eskidir (FIFO).
+		for (const id of this.mimeCache.keys()) {
+			if (this.mimeCacheBytesTotal() <= MAX_MIME_CACHE_BYTES && this.mimeCache.size <= MAX_MIME_CACHE_ENTRIES) break;
+			if (this.mimeCache.size <= 1) break;   // son girdiyi asla tahliye etme
+			this.mimeCache.delete(id);
+			this.mimeCacheBytes.delete(id);
+		}
+	}
+
+	mimeCacheBytesTotal() {
+		let total = 0;
+		for (const n of this.mimeCacheBytes.values()) total += n;
+		return total;
 	}
 
 	/**
@@ -1217,6 +1243,7 @@ class ImapSession {
 					this.send(`* ${idx + 1 - offset} EXPUNGE`);
 				}
 				this.mimeCache.delete(msg.emailId);
+				this.mimeCacheBytes.delete(msg.emailId);
 				offset++;
 			} else {
 				remaining.push(msg);

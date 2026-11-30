@@ -1,0 +1,5 @@
+{"i":0,"name":"çok sayıda büyük MIME sonrası bayt bütçenin altında","ok":true}
+{"i":1,"name":"girdi sayısı üst sınırı aşmaz","ok":true}
+{"i":2,"name":"küçük MIME'lar gereksiz yere tahliye edilmez","ok":true}
+{"i":3,"name":"en son istenen girdi önbellekte kalır","ok":true}
+{"i":4,"name":"tahliye en eskiden yapılır","ok":true}
