@@ -184,6 +184,13 @@ class SmtpSession {
 	start() {
 		this.send(`220 ${this.config.smtpDomain || 'smtp.bridge'} ESMTP cloud-mail-bridge`);
 
+		// E-020: boşta kalan bağlantıyı düşür (bkz. imap-server.js).
+		this.socket.setTimeout(Number(this.config.socketIdleTimeoutMs) || 300000);
+		this.socket.on('timeout', () => {
+			this.send('421 idle timeout');
+			this.socket.destroy();
+		});
+
 		this.socket.setEncoding('utf8');
 		this.socket.on('data', (chunk) => {
 			this.lineBuffer += chunk;

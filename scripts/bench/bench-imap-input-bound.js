@@ -46,6 +46,7 @@ function makeSession(ImapSession) {
 		write(chunk) { sent.push(String(chunk)); return true; },
 		end() { this.destroyed = true; },
 		destroy() { this.destroyed = true; },
+		setTimeout() { return this; },   // E-020: gerçek net.Socket destekler
 	};
 	const session = new ImapSession(socket, { cloudMailUrl: 'http://127.0.0.1:1', maxSyncEmails: 10 });
 	session.start();

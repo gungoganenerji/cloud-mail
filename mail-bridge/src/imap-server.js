@@ -230,6 +230,14 @@ class ImapSession {
 	start() {
 		this.send(`* OK [CAPABILITY ${CAPABILITIES}] cloud-mail IMAP bridge ready`);
 
+		// E-020: boşta kalan bağlantıyı düşür. IDLE keepalive'ı 60 sn olduğu için
+		// varsayılan ondan uzun (config.js); aksi hâlde meşru IDLE düşerdi.
+		this.socket.setTimeout(Number(this.config.socketIdleTimeoutMs) || 300000);
+		this.socket.on('timeout', () => {
+			this.send('* BYE idle timeout');
+			this.socket.destroy();
+		});
+
 		this.socket.on('data', (chunk) => {
 			this.buffer = Buffer.concat([this.buffer, chunk]);
 			this.processing = this.processing.then(() => this.consumeBuffer()).catch(err => {

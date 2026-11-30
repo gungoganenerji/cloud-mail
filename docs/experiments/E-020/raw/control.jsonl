@@ -1,0 +1,8 @@
+{"i":0,"name":"IMAP: bağlantıda okuma zaman aşımı kurulur","ok":false}
+{"i":1,"name":"SMTP: bağlantıda okuma zaman aşımı kurulur","ok":false}
+{"i":2,"name":"IMAP: zaman aşımı → BYE + kapanır","ok":false}
+{"i":3,"name":"SMTP: zaman aşımı → 421 + kapanır","ok":false}
+{"i":4,"name":"IMAP: süre yapılandırılabilir","ok":false}
+{"i":5,"name":"SMTP: süre yapılandırılabilir","ok":false}
+{"i":6,"name":"IMAP: varsayılan zaman aşımı keepalive'dan uzun","ok":false}
+{"i":7,"name":"SMTP: varsayılan zaman aşımı sonlu ve keepalive'dan uzun","ok":false}
