@@ -1,0 +1,8 @@
+{"i":0,"name":"başarılı: markRead çağrılır","ok":true}
+{"i":1,"name":"başarılı: OK döner","ok":true}
+{"i":2,"name":"markRead hatası: OK denmez","ok":true}
+{"i":3,"name":"markRead hatası: NO döner","ok":true}
+{"i":4,"name":"markRead hatası: yerel \\Seen geri alınır","ok":true}
+{"i":5,"name":"PEEK: markRead çağrılmaz","ok":true}
+{"i":6,"name":"read-only: markRead çağrılmaz","ok":true}
+{"i":7,"name":"zaten okunmuş: markRead çağrılmaz","ok":true}

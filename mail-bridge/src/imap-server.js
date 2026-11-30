@@ -1083,10 +1083,19 @@ class ImapSession {
 			this.sendRaw(Buffer.concat([header, ...chunks, footer]));
 		}
 
+		// Worker yazımı başarısızsa OK denmez (E-009 STORE'da, E-016 FETCH'te):
+		// istemci aksi hâlde maili okundu sayar, sonraki senkronda yeniden
+		// okunmamış görür. Yerel \Seen de geri alınır ki sunucuyla uyuşsun.
 		if (newlySeenIds.length > 0) {
-			await this.client.markRead(newlySeenIds).catch(err => {
-				console.error('[imap] Failed to sync markRead:', err.message);
-			});
+			try {
+				await this.client.markRead(newlySeenIds);
+			} catch (err) {
+				for (const id of newlySeenIds) {
+					const m = this.messages.find(x => x.emailId === id);
+					if (m) m.unread = 0;
+				}
+				throw err;
+			}
 		}
 
 		this.send(`${tag} OK FETCH completed`);
