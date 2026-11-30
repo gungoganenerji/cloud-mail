@@ -32,6 +32,7 @@ Outlook Mobil ──▶│ TLS handshake → SNI                                
 | **Ek dosyalar (gelen)** — `multipart/mixed`, R2'den 4 MB'a kadar | ✅ |
 | **Ek dosyalar (giden)** — SMTP `DATA` içinden ayrıştırılıp gönderilir | ✅ |
 | **`IDLE` anlık bildirim** — yeni mail geldiğinde `* N EXISTS` push | ✅ |
+| **Yanıt eşleştirme (threading)** — `In-Reply-To` → `cloud-mail` `emailId` çözümlemesi | ✅ |
 | Let's Encrypt otomatik sertifika (Cloudflare DNS-01, port 80 gerekmez) | ✅ |
 | Sertifika otomatik yenileme (24 saatte bir kontrol, kesintisiz hot-swap) | ✅ |
 | 128 MB RAM dostu (bellek sınırlı MIME önbelleği) | ✅ |
@@ -101,7 +102,27 @@ Outlook (iOS / Android) → **Hesap Ekle → IMAP → Gelişmiş Ayarları Göst
 
 ---
 
-## Yerel Test
+## Yanıt Eşleştirme (Threading)
+
+Outlook'tan bir maile yanıt verdiğinizde SMTP köprüsü gelen ham mesajdaki `In-Reply-To` başlığını okur ve `cloud-mail`'in yeni uç noktasına sorar:
+
+```
+GET /api/email/byMessageId?messageId=<msg-101@example.com>
+→ { "code": 200, "data": { "emailId": 101, ... } }
+```
+
+Eşleşme bulunursa mail `sendType: "reply"` + `emailId` ile gönderilir; böylece `cloud-mail`:
+
+- gönderilen maili **orijinal konuşmaya bağlar** (`relation` alanı),
+- giden maile doğru **`In-Reply-To` / `References`** başlıklarını ekler.
+
+Eşleşme yoksa (veya sunucu bu uç noktayı desteklemiyorsa) mail normal yeni mail olarak gönderilir; Outlook kendi thread görünümünü yine korur.
+
+> [!NOTE]
+> `byMessageId` uç noktası `mail-worker` tarafında `email-service.selectByMessageId()` ile gelir. Message-ID'ler `<...>` parantezleri ve büyük/küçük harf farkları normalize edilerek karşılaştırılır.
+
+---
+
 
 ```bash
 npm test

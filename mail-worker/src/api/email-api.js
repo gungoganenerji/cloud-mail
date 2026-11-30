@@ -24,6 +24,14 @@ app.get('/email/attList', async (c) => {
 	return c.json(result.ok(attList));
 });
 
+// RFC 5322 Message-ID ile eşleşen maili döner (IMAP/SMTP köprüsü yanıt
+// eşleştirmesi için kullanır). Eşleşme yoksa data: null döner.
+app.get('/email/byMessageId', async (c) => {
+	const { messageId } = c.req.query();
+	const emailRow = await emailService.selectByMessageId(c, messageId, userContext.getUserId(c));
+	return c.json(result.ok(emailRow || null));
+});
+
 app.post('/email/send', async (c) => {
 	const email = await emailService.send(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok(email));

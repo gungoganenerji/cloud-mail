@@ -98,6 +98,15 @@ function createMockCloudMail() {
 				return sendOk({ list, total: list.length, latestEmail: { emailId: 105 } });
 			}
 
+			if (url.pathname === '/api/email/byMessageId') {
+				const raw = (url.searchParams.get('messageId') || '')
+					.trim().replace(/^<+/, '').replace(/>+$/, '').toLowerCase();
+				const hit = state.emails.find(e =>
+					String(e.messageId || '').replace(/^<+/, '').replace(/>+$/, '').toLowerCase() === raw
+				);
+				return sendOk(hit ? { emailId: hit.emailId, messageId: hit.messageId } : null);
+			}
+
 			if (url.pathname === '/api/email/read' && req.method === 'PUT') {
 				const parsed = JSON.parse(body);
 				state.markedRead.push(...parsed.emailIds);
@@ -440,6 +449,32 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		assert.equal(second.attachments[0].filename, 'rapor.pdf');
 		assert.equal(second.attachments[0].type, 'application/pdf');
 		assert.equal(second.attachments[0].content, attContent);
+
+		// ── Third message: a reply (In-Reply-To resolves to the original) ──
+		await smtpClient.cmd('MAIL FROM:<me@mydomain.com>', '250');
+		await smtpClient.cmd('RCPT TO:<alice@example.com>', '250');
+		smtpClient.send('DATA');
+		await smtpClient.waitFor(/^354 /m);
+
+		const replyRaw = [
+			'From: Me <me@mydomain.com>',
+			'To: Alice <alice@example.com>',
+			'Subject: Re: Merhaba Dunya',
+			'In-Reply-To: <msg-101@example.com>',
+			'References: <msg-101@example.com>',
+			'MIME-Version: 1.0',
+			'Content-Type: text/plain; charset="UTF-8"',
+			'',
+			'Yanit metni.',
+		].join('\r\n');
+
+		smtpClient.send(replyRaw);
+		await smtpClient.cmd('.', '250');
+
+		assert.equal(state.sentPayloads.length, 3);
+		const reply = state.sentPayloads[2];
+		assert.equal(reply.sendType, 'reply');
+		assert.equal(reply.emailId, 101);
 
 		await smtpClient.cmd('QUIT', '221');
 	} catch (err) {

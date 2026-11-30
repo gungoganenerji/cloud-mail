@@ -360,11 +360,6 @@ class SmtpSession {
 			return;
 		}
 
-		// NOTE: cloud-mail's /email/send only accepts sendType="reply" together
-		// with a valid emailId of the original message. We don't have a reliable
-		// Message-ID → emailId lookup here, so replies are sent as new messages.
-		// They still appear in the Sent folder; only server-side threading is
-		// skipped (Outlook keeps its own thread view).
 		const payload = {
 			accountId,
 			receiveEmail: toAddrs.map(a => a.address),
@@ -375,6 +370,21 @@ class SmtpSession {
 			content: htmlBody || '',
 			attachments,
 		};
+
+		// Threading: a reply carries In-Reply-To. cloud-mail needs the original
+		// emailId (not the Message-ID) to link the sent mail into the thread and
+		// to emit proper In-Reply-To/References headers, so resolve it first.
+		const inReplyTo = this.extractFirstMessageId(headers['in-reply-to']);
+		if (inReplyTo) {
+			const original = await this.client.findByMessageId(inReplyTo).catch(err => {
+				console.error('[smtp] Message-ID lookup failed:', err.message);
+				return null;
+			});
+			if (original && original.emailId) {
+				payload.sendType = 'reply';
+				payload.emailId = original.emailId;
+			}
+		}
 
 		try {
 			await this.client.request('/email/send', {
@@ -388,6 +398,18 @@ class SmtpSession {
 		}
 
 		this.resetEnvelope();
+	}
+
+	/**
+	 * Pulls the first Message-ID out of an In-Reply-To/References header, which
+	 * may hold several ids: "<a@x> <b@y>".
+	 */
+	extractFirstMessageId(raw) {
+		if (!raw) return null;
+		const match = String(raw).match(/<[^<>]+>/);
+		if (match) return match[0];
+		const bare = String(raw).trim().split(/\s+/)[0];
+		return bare || null;
 	}
 
 	resetEnvelope() {

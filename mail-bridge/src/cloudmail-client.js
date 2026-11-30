@@ -133,6 +133,25 @@ class CloudMailClient {
 		});
 	}
 
+	/**
+	 * Looks up one of the user's emails by RFC 5322 Message-ID.
+	 * Returns the email row (with emailId/messageId) or null.
+	 */
+	async findByMessageId(messageId) {
+		if (!messageId) return null;
+		try {
+			const data = await this.request('/email/byMessageId', {
+				query: { messageId },
+			});
+			return data || null;
+		} catch (err) {
+			// Older cloud-mail deployments don't expose this endpoint; replies
+			// then simply go out as new messages.
+			if (err.status === 404) return null;
+			throw err;
+		}
+	}
+
 	async deleteEmails(emailIds) {
 		if (!emailIds || emailIds.length === 0) return;
 		await this.request('/email/delete', {

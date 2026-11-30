@@ -1198,6 +1198,43 @@ const emailService = {
 			.get();
 	},
 
+	/**
+	 * Looks up one of the user's emails by its RFC 5322 Message-ID.
+	 * Message-IDs arrive with or without angle brackets and in any casing,
+	 * so both sides are normalised before comparing. Used by the IMAP/SMTP
+	 * bridge to thread replies sent from a mail client.
+	 */
+	async selectByMessageId(c, messageId, userId) {
+		const normalized = String(messageId || '')
+			.trim()
+			.replace(/^<+/, '')
+			.replace(/>+$/, '')
+			.toLowerCase();
+
+		if (!normalized) {
+			return null;
+		}
+
+		const normalizedColumn = sql`lower(trim(replace(replace(coalesce(${email.messageId}, ''), '<', ''), '>', '')))`;
+
+		return orm(c).select({
+			emailId: email.emailId,
+			messageId: email.messageId,
+			subject: email.subject,
+			accountId: email.accountId,
+			userId: email.userId,
+			type: email.type,
+			createTime: email.createTime
+		}).from(email).where(
+			and(
+				eq(email.userId, userId),
+				eq(email.isDel, isDel.NORMAL),
+				sql`${normalizedColumn} = ${normalized}`
+			))
+			.orderBy(desc(email.emailId))
+			.get();
+	},
+
 	async latest(c, params, userId) {
 		let { emailId, accountId, allReceive } = params;
 		allReceive = Number(allReceive);
