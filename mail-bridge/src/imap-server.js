@@ -9,7 +9,7 @@ const {
 	formatImapInternalDate,
 } = require('./mime-builder');
 
-const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN ID IDLE LITERAL+ UNSELECT NAMESPACE';
+const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN AUTH=LOGIN ID IDLE LITERAL+ UNSELECT NAMESPACE';
 
 const MAILBOXES = [
 	{ name: 'INBOX', type: 0, attrs: '\\HasNoChildren' },
@@ -207,6 +207,9 @@ class ImapSession {
 		this.literalRemaining = 0;
 		this.literalChunks = [];
 		this.pendingAuthTag = null;
+		this.authLoginTag = null;
+		this.authLoginStep = null;
+		this.authLoginUser = null;
 		this.processing = Promise.resolve();
 	}
 
@@ -358,6 +361,22 @@ class ImapSession {
 			return;
 		}
 
+		if (this.authLoginTag) {
+			const tag = this.authLoginTag;
+			const value = Buffer.from(trimmed, 'base64').toString('utf8');
+			if (this.authLoginStep === 'USER') {
+				this.authLoginUser = value;
+				this.authLoginStep = 'PASS';
+				this.send(Buffer.from('Password:').toString('base64'));
+				return;
+			}
+			this.authLoginTag = null;
+			this.authLoginStep = null;
+			await this.authenticate(tag, this.authLoginUser || '', value);
+			this.authLoginUser = null;
+			return;
+		}
+
 		if (this.pendingAuthTag) {
 			const tag = this.pendingAuthTag;
 			this.pendingAuthTag = null;
@@ -429,16 +448,22 @@ class ImapSession {
 			case 'AUTHENTICATE': {
 				const args = tokenizeArgs(argStr);
 				const mech = (args[0] || '').toUpperCase();
-				if (mech !== 'PLAIN') {
-					this.send(`${tag} NO Unsupported authentication mechanism`);
+				if (mech === 'PLAIN') {
+					if (args[1]) {
+						await this.handleAuthenticatePlain(tag, args[1]);
+					} else {
+						this.pendingAuthTag = tag;
+						this.send('+ ');
+					}
 					return;
 				}
-				if (args[1]) {
-					await this.handleAuthenticatePlain(tag, args[1]);
-				} else {
-					this.pendingAuthTag = tag;
-					this.send('+ ');
+				if (mech === 'LOGIN') {
+					this.authLoginTag = tag;
+					this.authLoginStep = 'USER';
+					this.send(Buffer.from('Username:').toString('base64'));
+					return;
 				}
+				this.send(`${tag} NO Unsupported authentication mechanism`);
 				return;
 			}
 		}
@@ -833,7 +858,7 @@ class ImapSession {
 						// multipart/mixed → part 1 = body (alternative or single),
 						// part 2..N = attachments
 						if (secUpper === '1') {
-							dataBuf = mime.bodyRaw;
+							dataBuf = mime.bodySectionRaw || mime.bodyRaw;
 						} else if (secUpper === '1.1') {
 							dataBuf = mime.textPartRaw || mime.bodyRaw;
 						} else if (secUpper === '1.2') {
@@ -894,6 +919,7 @@ class ImapSession {
 			: this.messages.map((_, idx) => idx + 1);
 		const wanted = parseIdSet(setStr, allKeys);
 		const toMarkRead = [];
+		const toMarkUnread = [];
 
 		for (let idx = 0; idx < this.messages.length; idx++) {
 			const msg = this.messages[idx];
@@ -911,11 +937,18 @@ class ImapSession {
 				}
 				if (hasDel) this.deletedUids.add(msg.emailId);
 			} else if (mode.startsWith('-FLAGS')) {
+				if (hasSeen && msg.unread !== 0) {
+					msg.unread = 0;
+					toMarkUnread.push(msg.emailId);
+				}
 				if (hasDel) this.deletedUids.delete(msg.emailId);
 			} else if (mode.startsWith('FLAGS')) {
 				if (hasSeen && msg.unread === 0) {
 					msg.unread = 1;
 					toMarkRead.push(msg.emailId);
+				} else if (!hasSeen && msg.unread !== 0) {
+					msg.unread = 0;
+					toMarkUnread.push(msg.emailId);
 				}
 				if (hasDel) this.deletedUids.add(msg.emailId);
 				else this.deletedUids.delete(msg.emailId);
@@ -929,6 +962,12 @@ class ImapSession {
 		if (toMarkRead.length > 0 && !this.readOnly) {
 			await this.client.markRead(toMarkRead).catch(err => {
 				console.error('[imap] STORE markRead failed:', err.message);
+			});
+		}
+
+		if (toMarkUnread.length > 0 && !this.readOnly) {
+			await this.client.markUnread(toMarkUnread).catch(err => {
+				console.error('[imap] STORE markUnread failed:', err.message);
 			});
 		}
 

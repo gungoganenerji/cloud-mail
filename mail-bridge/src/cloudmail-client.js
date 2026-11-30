@@ -133,6 +133,20 @@ class CloudMailClient {
 		});
 	}
 
+	/** Clears \Seen when the client removes the flag (-FLAGS \Seen). */
+	async markUnread(emailIds) {
+		if (!emailIds || emailIds.length === 0) return;
+		try {
+			await this.request('/email/unread', {
+				method: 'PUT',
+				body: { emailIds: emailIds.map(Number) },
+			});
+		} catch (err) {
+			// Older deployments lack this endpoint; ignore so STORE still succeeds.
+			if (err.status !== 404) throw err;
+		}
+	}
+
 	/**
 	 * Looks up one of the user's emails by RFC 5322 Message-ID.
 	 * Returns the email row (with emailId/messageId) or null.

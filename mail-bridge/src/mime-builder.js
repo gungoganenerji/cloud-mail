@@ -167,44 +167,45 @@ async function buildRawMime(email, fetchAttachment = null) {
 
 	let headerLines;
 	let bodyStr;
+	let bodySectionStr = null; // part 1 of multipart/mixed (body only, no attachments)
 
 	if (hasAtts) {
 		// multipart/mixed → (multipart/alternative | text/plain) + attachments
 		headerLines = [...baseHeaders, `Content-Type: multipart/mixed; boundary="${outerBoundary}"`];
 
-		const innerParts = [];
+		// Part 1: the body on its own, so BODY[1] does not leak attachments.
+		const sectionLines = [];
 		if (hasBoth) {
-			innerParts.push([
+			sectionLines.push(
+				`Content-Type: multipart/alternative; boundary="${innerBoundary}"`,
+				``,
 				`--${innerBoundary}`,
 				`Content-Type: text/plain; charset="UTF-8"`,
 				`Content-Transfer-Encoding: base64`,
 				``,
 				wrapBase64(textBody),
-			].join('\r\n'));
-			innerParts.push([
+				``,
 				`--${innerBoundary}`,
 				`Content-Type: text/html; charset="UTF-8"`,
 				`Content-Transfer-Encoding: base64`,
 				``,
 				wrapBase64(htmlBody),
-			].join('\r\n'));
+				``,
+				`--${innerBoundary}--`,
+			);
+		} else {
+			sectionLines.push(
+				`Content-Type: ${hasHtml ? 'text/html' : 'text/plain'}; charset="UTF-8"`,
+				`Content-Transfer-Encoding: base64`,
+				``,
+				wrapBase64(htmlBody || textBody),
+			);
 		}
+		bodySectionStr = sectionLines.join('\r\n') + '\r\n';
 
 		const bodyPartLines = [];
-		// Text/alternative section
-		if (hasBoth) {
-			bodyPartLines.push(`--${outerBoundary}`);
-			bodyPartLines.push(`Content-Type: multipart/alternative; boundary="${innerBoundary}"`);
-			bodyPartLines.push('');
-			bodyPartLines.push(innerParts.join('\r\n'));
-			bodyPartLines.push(`--${innerBoundary}--`);
-		} else {
-			bodyPartLines.push(`--${outerBoundary}`);
-			bodyPartLines.push(`Content-Type: ${hasHtml ? 'text/html' : 'text/plain'}; charset="UTF-8"`);
-			bodyPartLines.push(`Content-Transfer-Encoding: base64`);
-			bodyPartLines.push('');
-			bodyPartLines.push(wrapBase64(htmlBody || textBody));
-		}
+		bodyPartLines.push(`--${outerBoundary}`);
+		bodyPartLines.push(bodySectionStr.replace(/\r\n$/, ''));
 
 		// Attachment sections
 		for (const { att, buf } of attData) {
@@ -259,6 +260,7 @@ async function buildRawMime(email, fetchAttachment = null) {
 		raw: rawBuf,
 		headerRaw: headerBuf,
 		bodyRaw: bodyBuf,
+		bodySectionRaw: bodySectionStr ? Buffer.from(bodySectionStr, 'utf8') : bodyBuf,
 		textPartRaw: hasBoth ? Buffer.from(wrapBase64(textBody), 'utf8') : (hasHtml ? null : bodyBuf),
 		htmlPartRaw: hasHtml ? Buffer.from(wrapBase64(htmlBody), 'utf8') : null,
 		hasAtts,
@@ -317,7 +319,7 @@ function buildBodyStructure(mime) {
 	if (mime.hasAtts) {
 		const textPart = mime.hasBoth
 			? `(("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${textSize} 1)("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${htmlSize} 1) "ALTERNATIVE" ("BOUNDARY" "${mime.innerBoundary}") NIL NIL NIL)`
-			: `("TEXT" "${mime.hasHtml ? 'HTML' : 'PLAIN'}" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${mime.bodyRaw.length} 1)`;
+			: `("TEXT" "${mime.hasHtml ? 'HTML' : 'PLAIN'}" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${(mime.bodySectionRaw || mime.bodyRaw).length} 1)`;
 
 		const attParts = mime.attData.map(({ att, buf }) => {
 			const mimeType = att.mimeType || 'application/octet-stream';

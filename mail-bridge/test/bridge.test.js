@@ -17,6 +17,7 @@ const { SmtpSession } = require('../src/smtp-server');
 function createMockCloudMail() {
 	const state = {
 		markedRead: [],
+		markedUnread: [],
 		deleted: [],
 		sentPayloads: [],
 		emails: [
@@ -110,6 +111,12 @@ function createMockCloudMail() {
 			if (url.pathname === '/api/email/read' && req.method === 'PUT') {
 				const parsed = JSON.parse(body);
 				state.markedRead.push(...parsed.emailIds);
+				return sendOk();
+			}
+
+			if (url.pathname === '/api/email/unread' && req.method === 'PUT') {
+				const parsed = JSON.parse(body);
+				state.markedUnread.push(...parsed.emailIds);
 				return sendOk();
 			}
 
@@ -363,6 +370,11 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		const storeDel = await imapClient.cmd('A8', 'UID STORE 105 +FLAGS (\\Deleted)');
 		assert.match(storeDel, /\\Deleted/);
 
+		// -FLAGS \Seen must clear the unread flag on the server too.
+		const storeUnseen = await imapClient.cmd('A8b', 'UID STORE 105 -FLAGS (\\Seen)');
+		assert.match(storeUnseen, /A8b OK/);
+		assert.ok(state.markedUnread.includes(105));
+
 		const expungeRes = await imapClient.cmd('A9', 'EXPUNGE');
 		assert.match(expungeRes, /\* 2 EXPUNGE/);
 		assert.deepEqual(state.deleted, [105]);
@@ -374,6 +386,21 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		throw err;
 	} finally {
 		if (imapClient.socket) imapClient.socket.destroy();
+	}
+
+	// ── IMAP AUTHENTICATE LOGIN (second connection) ──
+	const loginClient = new ImapTestClient(serverPort);
+	try {
+		await loginClient.connect();
+		loginClient.socket.write('B1 AUTHENTICATE LOGIN\r\n');
+		await loginClient.waitFor(/^\S+\r\n$/m);
+		loginClient.socket.write(Buffer.from('me@mydomain.com').toString('base64') + '\r\n');
+		await loginClient.waitFor(/^\S+\r\n$/m);
+		loginClient.socket.write(Buffer.from('secret123').toString('base64') + '\r\n');
+		const authRes = await loginClient.waitFor(/^B1 (OK|NO) /m);
+		assert.match(authRes, /B1 OK/);
+	} finally {
+		if (loginClient.socket) loginClient.socket.destroy();
 	}
 
 	// ── SMTP tests ──
@@ -475,6 +502,28 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		const reply = state.sentPayloads[2];
 		assert.equal(reply.sendType, 'reply');
 		assert.equal(reply.emailId, 101);
+
+		// ── Fourth message: dot-stuffing must be undone ──
+		await smtpClient.cmd('MAIL FROM:<me@mydomain.com>', '250');
+		await smtpClient.cmd('RCPT TO:<alice@example.com>', '250');
+		smtpClient.send('DATA');
+		await smtpClient.waitFor(/^354 /m);
+
+		const stuffedRaw = [
+			'From: Me <me@mydomain.com>',
+			'To: Alice <alice@example.com>',
+			'Subject: Nokta Testi',
+			'MIME-Version: 1.0',
+			'Content-Type: text/plain; charset="UTF-8"',
+			'',
+			'..nokta ile baslayan satir',
+		].join('\r\n');
+
+		smtpClient.send(stuffedRaw);
+		await smtpClient.cmd('.', '250');
+
+		assert.equal(state.sentPayloads.length, 4);
+		assert.match(state.sentPayloads[3].text, /^\.nokta ile baslayan satir/);
 
 		await smtpClient.cmd('QUIT', '221');
 	} catch (err) {

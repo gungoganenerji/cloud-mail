@@ -197,10 +197,15 @@ class SmtpSession {
 				return;
 			}
 
-			// Check for end-of-data: \r\n.\r\n
-			const endIdx = this.dataBuffer.indexOf('\r\n.\r\n');
+			// Check for end-of-data: \r\n.\r\n (or a bare ".\r\n" at the very start)
+			let endIdx = this.dataBuffer.indexOf('\r\n.\r\n');
+			let cutLen = 3; // keep the CRLF that precedes the terminating dot
+			if (endIdx === -1 && this.dataBuffer.startsWith('.\r\n')) {
+				endIdx = 0;
+				cutLen = 0;
+			}
 			if (endIdx !== -1) {
-				const rawEmail = this.dataBuffer.slice(0, endIdx);
+				const rawEmail = this.unstuffDots(this.dataBuffer.slice(0, endIdx));
 				this.dataBuffer = '';
 				this.dataMode = false;
 				this.handleData(rawEmail).catch(err => {
@@ -410,6 +415,16 @@ class SmtpSession {
 		if (match) return match[0];
 		const bare = String(raw).trim().split(/\s+/)[0];
 		return bare || null;
+	}
+
+	/**
+	 * RFC 5321 transparency: a line starting with "." is transmitted as "..".
+	 * Undo that stuffing before parsing the message.
+	 */
+	unstuffDots(raw) {
+		return raw
+			.replace(/(^|\r\n)\.\./g, '$1.')
+			.replace(/(^|\r\n)\.(?=\r\n|$)/g, '$1');
 	}
 
 	resetEnvelope() {

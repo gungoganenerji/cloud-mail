@@ -24,15 +24,16 @@ Outlook Mobil ──▶│ TLS handshake → SNI                                
 
 | Özellik | Durum |
 |---|---|
-| IMAP4rev1 over TLS (`LOGIN`, `AUTHENTICATE PLAIN`, `LIST`, `LSUB`, `NAMESPACE`, `SELECT`, `EXAMINE`, `STATUS`, `SEARCH`, `FETCH`, `STORE`, `EXPUNGE`, `CLOSE`, `IDLE`, `APPEND`, `COPY`, `NOOP`, `LOGOUT`) | ✅ |
-| SMTP over TLS (`EHLO`, `AUTH PLAIN/LOGIN`, `MAIL FROM`, `RCPT TO`, `DATA`, `RSET`, `QUIT`) | ✅ |
+| IMAP4rev1 over TLS (`LOGIN`, `AUTHENTICATE PLAIN`, `AUTHENTICATE LOGIN`, `LIST`, `LSUB`, `NAMESPACE`, `SELECT`, `EXAMINE`, `STATUS`, `SEARCH`, `FETCH`, `STORE`, `EXPUNGE`, `CLOSE`, `IDLE`, `APPEND`, `COPY`, `NOOP`, `LOGOUT`) | ✅ |
+| SMTP over TLS (`EHLO`, `AUTH PLAIN/LOGIN`, `MAIL FROM`, `RCPT TO`, `DATA`, `RSET`, `QUIT`) — RFC 5321 dot-unstuffing | ✅ |
 | Gelen kutusu + Gönderilenler klasörü senkronizasyonu | ✅ |
-| Okundu/okunmadı (`\Seen`) senkronizasyonu | ✅ |
+| Okundu/okunmadı (`\Seen` ekleme **ve** kaldırma) senkronizasyonu | ✅ |
 | Silme (`\Deleted` + `EXPUNGE`) | ✅ |
 | **Ek dosyalar (gelen)** — `multipart/mixed`, R2'den 4 MB'a kadar | ✅ |
 | **Ek dosyalar (giden)** — SMTP `DATA` içinden ayrıştırılıp gönderilir | ✅ |
 | **`IDLE` anlık bildirim** — yeni mail geldiğinde `* N EXISTS` push | ✅ |
 | **Yanıt eşleştirme (threading)** — `In-Reply-To` → `cloud-mail` `emailId` çözümlemesi | ✅ |
+| **`BODY[1]` / `BODY[2]` bölüm erişimi** — ekler gövdeye sızmaz, doğru part numaralandırması | ✅ |
 | Let's Encrypt otomatik sertifika (Cloudflare DNS-01, port 80 gerekmez) | ✅ |
 | Sertifika otomatik yenileme (24 saatte bir kontrol, kesintisiz hot-swap) | ✅ |
 | 128 MB RAM dostu (bellek sınırlı MIME önbelleği) | ✅ |
