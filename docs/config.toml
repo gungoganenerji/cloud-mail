@@ -1,0 +1,15 @@
+# Proje yapılandırma katmanı (resolve_config.py katman 3, kanonik yol:
+# {project-root}/docs/config.toml — proje değerleri eklenti varsayılanlarını ezer).
+#
+# Eklentinin taban config'i (config.toml) her kurulumla paylaşıldığı için nötr
+# kalır; proje kimliği ve dil tercihleri burada durur.
+[core]
+project_name = "cloud-mail"
+communication_language = "Turkish"
+document_output_language = "Turkish"
+output_folder = "{project-root}/docs"
+
+[modules.bmm]
+planning_artifacts = "{project-root}/docs/planning"
+implementation_artifacts = "{project-root}/docs/development/native"
+project_knowledge = "{project-root}/docs"

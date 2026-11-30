@@ -1,0 +1,19 @@
+{"i":0,"name":"COPY returns NO","ok":false,"detail":"T1 OK [COPYUID 1 1 1] COPY completed"}
+{"i":1,"name":"SEARCH ALL","ok":true,"detail":"101,102,103"}
+{"i":2,"name":"SEARCH UNSEEN","ok":true,"detail":"102,103"}
+{"i":3,"name":"SEARCH SEEN","ok":true,"detail":"101"}
+{"i":4,"name":"SEARCH FROM alice","ok":false,"detail":"101,102,103"}
+{"i":5,"name":"SEARCH SUBJECT Fatura","ok":false,"detail":"101,102,103"}
+{"i":6,"name":"SEARCH TEXT odeme","ok":false,"detail":"101,102,103"}
+{"i":7,"name":"SEARCH BODY odeme","ok":false,"detail":"101,102,103"}
+{"i":8,"name":"SEARCH TO me","ok":false,"detail":"101,102,103"}
+{"i":9,"name":"SEARCH DELETED","ok":true,"detail":"103"}
+{"i":10,"name":"SEARCH UNDELETED","ok":true,"detail":"101,102"}
+{"i":11,"name":"SEARCH SINCE","ok":true,"detail":"102,103"}
+{"i":12,"name":"SEARCH BEFORE","ok":true,"detail":"101"}
+{"i":13,"name":"SEARCH UID 101:102","ok":true,"detail":"101,102"}
+{"i":14,"name":"SEARCH CHARSET UTF-8 + UNSEEN","ok":true,"detail":"102,103"}
+{"i":15,"name":"SEARCH NOT SEEN","ok":false,"detail":"101"}
+{"i":16,"name":"SEARCH unsupported KEYWORD","ok":false,"detail":"T3 OK SEARCH completed"}
+{"i":17,"name":"SEARCH unsupported bilinmeyen HEADER alanı","ok":false,"detail":"T3 OK SEARCH completed"}
+{"i":18,"name":"SEARCH unsupported bilinmeyen anahtar","ok":false,"detail":"T3 OK SEARCH completed"}

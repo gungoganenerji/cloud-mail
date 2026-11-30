@@ -129,7 +129,13 @@ function extractTextHtml(raw) {
 			} else {
 				contentB64 = Buffer.from(body, 'utf8').toString('base64');
 			}
-			attachments.push({ filename, type: mimeType, content: contentB64 });
+			const attachment = { filename, type: mimeType, content: contentB64 };
+			// Satır içi görsel: gövdedeki cid: bağlantısı Content-ID ile eşleşir.
+			// Alan kaybolursa alıcı kırık görsel alır (E-003).
+			if (headers['content-id']) {
+				attachment.contentId = headers['content-id'].trim().replace(/^<|>$/g, '');
+			}
+			attachments.push(attachment);
 			return;
 		}
 

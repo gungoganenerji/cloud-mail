@@ -95,11 +95,94 @@ function stripHtml(html) {
 const ATT_MAX_BYTES = 4 * 1024 * 1024;   // 4 MB per attachment
 const ATT_TOTAL_MAX = 10 * 1024 * 1024;  // 10 MB total per email
 
+function decodeEntities(value) {
+	return String(value)
+		.replace(/&amp;/gi, '&')
+		.replace(/&quot;/gi, '"')
+		.replace(/&#39;/gi, "'")
+		.replace(/&lt;/gi, '<')
+		.replace(/&gt;/gi, '>');
+}
+
+/** /proxy?url=<encoded> → özgün harici adres; değilse null. */
+function originalFromProxy(src) {
+	if (!src || !src.includes('/proxy?')) return null;
+	const query = src.slice(src.indexOf('?') + 1);
+	for (const pair of query.split('&')) {
+		const eq = pair.indexOf('=');
+		if (eq === -1) continue;
+		if (pair.slice(0, eq) !== 'url') continue;
+		try {
+			const url = decodeURIComponent(pair.slice(eq + 1));
+			return /^https?:\/\//i.test(url) ? url : null;
+		} catch {
+			return null;
+		}
+	}
+	return null;
+}
+
+/**
+ * Tek bir görsel adresini istemcinin çözebileceği biçime çevirir.
+ *
+ * cloud-mail içeriği göreli saklıyor: `{{domain}}/attachments/<key>` (yer
+ * tutucu yalnızca Vue şablonunda '/' olur), `/attachments/<key>`, `/oss/<key>`
+ * ve harici görseller için imzalı `/proxy?url=...` sarmalı. IMAP istemcisinin
+ * taban adresi yoktur; ham MIME'de bu adresler kırıktır.
+ * Ölçüm: docs/experiments/E-001.md
+ */
+function resolveImageSrc(src, baseUrl) {
+	const value = decodeEntities(String(src || '').trim());
+	if (!value) return src;
+
+	// İstemcinin kendi çözdüğü biçimler dokunulmadan geçer.
+	if (/^(https?:|data:|cid:)/i.test(value)) return src;
+
+	// Protokol-göreli //host/yol → https:
+	if (value.startsWith('//')) return 'https:' + value;
+
+	// İmzalı proxy bağlantısı 1 saat yaşar; kalıcı MIME'e özgün adres gömülür.
+	const proxied = originalFromProxy(value);
+	if (proxied) return proxied;
+
+	if (!baseUrl) return src;
+	const base = String(baseUrl).replace(/\/+$/, '');
+
+	const rooted = value.replace(/^\{\{domain\}\}/, '');
+	if (rooted.startsWith('/')) return base + rooted;
+
+	return src;
+}
+
+/** HTML'deki <img src> ve <img srcset> adreslerini mutlaklaştırır. */
+function resolveImageUrls(html, baseUrl) {
+	if (!html) return html;
+
+	const resolveSet = (value) => value
+		.split(',')
+		.map(part => part.trim())
+		.filter(Boolean)
+		.map(part => {
+			const space = part.search(/\s/);
+			const url = space === -1 ? part : part.slice(0, space);
+			const descriptor = space === -1 ? '' : part.slice(space);
+			return resolveImageSrc(url, baseUrl) + descriptor;
+		})
+		.join(', ');
+
+	return String(html).replace(/<img\b[^>]*>/gi, (tag) => tag
+		.replace(/(\bsrc\s*=\s*")([^"]*)(")/gi, (m, open, value, close) => open + resolveImageSrc(value, baseUrl) + close)
+		.replace(/(\bsrc\s*=\s*')([^']*)(')/gi, (m, open, value, close) => open + resolveImageSrc(value, baseUrl) + close)
+		.replace(/(\bsrcset\s*=\s*")([^"]*)(")/gi, (m, open, value, close) => open + resolveSet(value) + close)
+		.replace(/(\bsrcset\s*=\s*')([^']*)(')/gi, (m, open, value, close) => open + resolveSet(value) + close));
+}
+
 /**
  * Builds an RFC 5322 MIME message from a cloud-mail email row.
  * fetchAttachment(key) → Buffer | null  (optional; pass null to skip)
+ * baseUrl: cloud-mail sunucu adresi — göreli görsel adreslerini mutlaklaştırır.
  */
-async function buildRawMime(email, fetchAttachment = null) {
+async function buildRawMime(email, fetchAttachment = null, baseUrl = '') {
 	const fromEmail = email.sendEmail || email.senderEmail || 'unknown@localhost';
 	const fromHeader = formatAddress(email.name || '', fromEmail);
 	const toHeader = formatAddressList(email.recipient, email.toEmail, email.toName);
@@ -128,7 +211,7 @@ async function buildRawMime(email, fetchAttachment = null) {
 		baseHeaders.push(`In-Reply-To: ${replyTo}`);
 	}
 
-	const htmlBody = (email.content || '').trim();
+	const htmlBody = resolveImageUrls((email.content || '').trim(), baseUrl);
 	let textBody = (email.text || '').trim();
 	if (!textBody && htmlBody) textBody = stripHtml(htmlBody);
 

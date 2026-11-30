@@ -1,0 +1,12 @@
+{"i":0,"check":"route /account/list","ok":true,"detail":"exact"}
+{"i":1,"check":"route /email/byMessageId","ok":true,"detail":"exact"}
+{"i":2,"check":"route /email/delete","ok":true,"detail":"exact"}
+{"i":3,"check":"route /email/list","ok":true,"detail":"exact"}
+{"i":4,"check":"route /email/read","ok":true,"detail":"exact"}
+{"i":5,"check":"route /email/send","ok":true,"detail":"exact"}
+{"i":6,"check":"route /email/unread","ok":true,"detail":"exact"}
+{"i":7,"check":"route /login","ok":true,"detail":"exact"}
+{"i":8,"check":"auth header matches","ok":true,"detail":"Authorization vs Authorization"}
+{"i":9,"check":"response envelope matches","ok":true,"detail":"bridge expects code===200+data: true, worker returns it: true"}
+{"i":10,"check":"/api prefix matches","ok":true,"detail":"/api vs /api"}
+{"i":11,"check":"contract document names every endpoint","ok":false,"detail":"eksik ya da yok"}

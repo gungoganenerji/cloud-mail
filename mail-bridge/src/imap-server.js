@@ -556,9 +556,11 @@ class ImapSession {
 				return;
 
 			case 'COPY':
-				// Cross-folder copy is a no-op here: cloud-mail stores Sent
-				// mails itself via the SMTP bridge, so acknowledge gracefully.
-				this.send(`${tag} OK [COPYUID 1 1 1] COPY completed`);
+				// cloud-mail has no cross-folder copy: Sent is written by the
+				// worker itself. Reporting OK here made a client "move" (COPY +
+				// \Deleted + EXPUNGE) delete the source while nothing appeared in
+				// the target — silent mail loss. Refuse instead.
+				this.send(`${tag} NO [CANNOT] Cross-folder copy is not supported`);
 				return;
 
 			default:
@@ -716,39 +718,139 @@ class ImapSession {
 		this.send(`${tag} OK STATUS completed`);
 	}
 
+	/**
+	 * SEARCH: her ölçüt gerçekten uygulanır, uygulanamayan ölçüt ise BAD ile
+	 * reddedilir. Önceden tanınmayan anahtar sessizce atlanıyordu, bu yüzden
+	 * "SUBJECT Fatura" gibi sorgular tüm kutuyu döndürüyordu — istemci filtreyi
+	 * uygulanmış sanıyordu. Ölçüm: docs/experiments/E-002.md
+	 */
 	handleSearch(tag, argStr, isUid) {
 		const tokens = tokenizeArgs(argStr);
-		let matches = this.messages.map((m, idx) => ({ msg: m, seq: idx + 1 }));
+		let pos = 0;
 
-		for (let i = 0; i < tokens.length; i++) {
-			const kw = tokens[i].toUpperCase();
-			if (kw === 'ALL') {
-				continue;
-			} else if (kw === 'UNSEEN') {
-				matches = matches.filter(x => x.msg.unread === 0);
-			} else if (kw === 'SEEN') {
-				matches = matches.filter(x => x.msg.unread !== 0);
-			} else if (kw === 'DELETED') {
-				matches = matches.filter(x => this.deletedUids.has(x.msg.emailId));
-			} else if (kw === 'UNDELETED') {
-				matches = matches.filter(x => !this.deletedUids.has(x.msg.emailId));
-			} else if (kw === 'UID' && tokens[i + 1]) {
-				const uidSet = parseIdSet(tokens[++i], this.messages.map(m => m.emailId));
-				matches = matches.filter(x => uidSet.has(x.msg.emailId));
-			} else if (kw === 'SINCE' && tokens[i + 1]) {
-				const d = new Date(tokens[++i]).getTime();
-				if (!Number.isNaN(d)) {
-					matches = matches.filter(x => new Date(x.msg.createTime).getTime() >= d);
+		const text = value => String(value ?? '').toLowerCase();
+		const contains = (value, needle) => text(value).includes(text(needle));
+
+		// cloud-mail'in sakladığı alanlardan türetilebilen tek yaprak ölçüt.
+		const leaf = (key) => {
+			switch (key) {
+				case 'ALL': return () => true;
+				case 'SEEN': return m => m.unread !== 0;
+				case 'UNSEEN': return m => m.unread === 0;
+				// Cevap/flaş bayrakları cloud-mail'de tutulmuyor: yok sayılır,
+				// uydurulmaz (RFC 3501: bayrak yoksa ANSWERED/FLAGGED yanlıştır).
+				case 'ANSWERED': return () => false;
+				case 'UNANSWERED': return () => true;
+				case 'FLAGGED': return () => false;
+				case 'UNFLAGGED': return () => true;
+				case 'DELETED': return m => this.deletedUids.has(m.emailId);
+				case 'UNDELETED': return m => !this.deletedUids.has(m.emailId);
+				case 'NEW': return () => false;
+				case 'OLD': return () => true;
+				case 'RECENT': return () => false;
+				case 'UID': {
+					const set = parseIdSet(tokens[pos++], this.messages.map(m => m.emailId));
+					return m => set.has(m.emailId);
 				}
-			} else if (kw === 'BEFORE' && tokens[i + 1]) {
-				const d = new Date(tokens[++i]).getTime();
-				if (!Number.isNaN(d)) {
-					matches = matches.filter(x => new Date(x.msg.createTime).getTime() < d);
+				case 'FROM': {
+					const needle = tokens[pos++];
+					return m => contains(m.sendEmail, needle) || contains(m.name, needle);
 				}
+				case 'TO': {
+					const needle = tokens[pos++];
+					return m => contains(m.toEmail, needle) || contains(m.toName, needle) || contains(m.recipient, needle);
+				}
+				case 'CC': {
+					const needle = tokens[pos++];
+					return m => contains(m.cc, needle);
+				}
+				case 'BCC': {
+					const needle = tokens[pos++];
+					return m => contains(m.bcc, needle);
+				}
+				case 'SUBJECT': {
+					const needle = tokens[pos++];
+					return m => contains(m.subject, needle);
+				}
+				case 'BODY': {
+					const needle = tokens[pos++];
+					return m => contains(m.text, needle) || contains(m.content, needle);
+				}
+				case 'TEXT': {
+					const needle = tokens[pos++];
+					return m => contains(m.subject, needle) || contains(m.text, needle) || contains(m.content, needle);
+				}
+				case 'HEADER': {
+					const field = text(tokens[pos++]);
+					const needle = tokens[pos++];
+					const source = {
+						'subject': m => m.subject,
+						'from': m => `${m.name} ${m.sendEmail}`,
+						'to': m => `${m.toName} ${m.toEmail}`,
+						'cc': m => m.cc,
+						'bcc': m => m.bcc,
+						'message-id': m => m.messageId,
+						'date': m => m.createTime,
+					}[field];
+					if (!source) return null;
+					return m => contains(source(m), needle);
+				}
+				case 'SINCE': case 'BEFORE': case 'ON':
+				case 'SENTSINCE': case 'SENTBEFORE': case 'SENTON': {
+					const day = new Date(tokens[pos++]);
+					if (Number.isNaN(day.getTime())) return null;
+					const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+					const end = start + 24 * 60 * 60 * 1000;
+					return m => {
+						const at = new Date(m.createTime).getTime();
+						if (Number.isNaN(at)) return false;
+						if (key === 'SINCE' || key === 'SENTSINCE') return at >= start;
+						if (key === 'BEFORE' || key === 'SENTBEFORE') return at < start;
+						return at >= start && at < end;
+					};
+				}
+				default: return null;
 			}
+		};
+
+		const parseKey = () => {
+			const raw = tokens[pos++];
+			if (raw === undefined) return null;
+			const key = String(raw).toUpperCase();
+
+			if (key === 'CHARSET') {
+				pos++; // UTF-8 dışı bir kodlama saklamıyoruz; istemciye reddetmek yerine kabul edilir.
+				return parseKey();
+			}
+			if (key === 'NOT') {
+				const inner = parseKey();
+				return inner ? m => !inner(m) : null;
+			}
+			if (key === 'OR') {
+				const left = parseKey();
+				const right = parseKey();
+				return left && right ? m => left(m) || right(m) : null;
+			}
+			return leaf(key);
+		};
+
+		let predicate = () => true;
+		while (pos < tokens.length) {
+			const next = parseKey();
+			if (!next) {
+				const bad = tokens[pos - 1];
+				this.send(`${tag} BAD [CANNOT] Unsupported SEARCH key: ${bad}`);
+				return;
+			}
+			const previous = predicate;
+			predicate = m => previous(m) && next(m);
 		}
 
-		const ids = matches.map(x => (isUid ? x.msg.emailId : x.seq));
+		const ids = this.messages
+			.map((m, idx) => ({ msg: m, seq: idx + 1 }))
+			.filter(x => predicate(x.msg))
+			.map(x => (isUid ? x.msg.emailId : x.seq));
+
 		this.send(`* SEARCH${ids.length ? ' ' + ids.join(' ') : ''}`);
 		this.send(`${tag} OK SEARCH completed`);
 	}
@@ -761,9 +863,9 @@ class ImapSession {
 		let promise = this.mimeCache.get(msg.emailId);
 		if (!promise) {
 			const fetcher = (key, maxBytes) => this.client.fetchAttachment(key, maxBytes);
-			promise = buildRawMime(msg, fetcher).catch(err => {
+			promise = buildRawMime(msg, fetcher, this.config.cloudMailUrl).catch(err => {
 				console.error('[imap] buildRawMime failed:', err.message);
-				return buildRawMime(msg, null);
+				return buildRawMime(msg, null, this.config.cloudMailUrl);
 			});
 			// Keep mimeCache bounded for 128 MB RAM limit
 			if (this.mimeCache.size > 20) {

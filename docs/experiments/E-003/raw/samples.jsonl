@@ -1,0 +1,4 @@
+{"i":0,"case":"inline + köşeli Content-ID (Outlook)","contentId":"logo123","ok":true}
+{"i":1,"case":"inline + parantezsiz Content-ID","contentId":"logo123","ok":true}
+{"i":2,"case":"multipart/mixed içinde inline","contentId":"logo9","ok":true}
+{"i":3,"case":"normal ek (Content-ID yok)","contentId":"","ok":true}

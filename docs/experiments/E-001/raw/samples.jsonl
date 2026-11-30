@@ -1,0 +1,7 @@
+{"i":0,"case":"imgReplace {{domain}} biçimi","src":"{{domain}}/attachments/abc/logo.png","got":"https://mail.example.com/attachments/abc/logo.png","expected":"https://mail.example.com/attachments/abc/logo.png","ok":true}
+{"i":1,"case":"köke göreli /attachments","src":"/attachments/abc/logo.png","got":"https://mail.example.com/attachments/abc/logo.png","expected":"https://mail.example.com/attachments/abc/logo.png","ok":true}
+{"i":2,"case":"köke göreli /oss","src":"/oss/attachments/abc/logo.png","got":"https://mail.example.com/oss/attachments/abc/logo.png","expected":"https://mail.example.com/oss/attachments/abc/logo.png","ok":true}
+{"i":3,"case":"proxy sarılmış harici görsel","src":"/proxy?url=https%3A%2F%2Fcdn.example.com%2Fa.png&exp=1&sig=x","got":"https://cdn.example.com/a.png","expected":"https://cdn.example.com/a.png","ok":true}
+{"i":4,"case":"mutlak harici","src":"https://cdn.example.com/b.png","got":"https://cdn.example.com/b.png","expected":"https://cdn.example.com/b.png","ok":true}
+{"i":5,"case":"cid referansı","src":"cid:inline1","got":"cid:inline1","expected":"cid:inline1","ok":true}
+{"i":6,"case":"data URI","src":"data:image/png;base64,AAAA","got":"data:image/png;base64,AAAA","expected":"data:image/png;base64,AAAA","ok":true}
