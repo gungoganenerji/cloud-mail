@@ -7,7 +7,7 @@ const dbInit = {
 		const secret = c.req.param('secret');
 
 		if (secret !== c.env.jwt_secret) {
-			return c.text('❌ JWT secret mismatch');
+			return c.text('❌ JWT gizli anahtarı eşleşmiyor');
 		}
 
 		await this.intDB(c);
@@ -27,7 +27,7 @@ const dbInit = {
 		await this.v3_7DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
-		return c.text('success');
+		return c.text('Kurulum başarılı');
 	},
 
 	async v3_7DB(c) {
@@ -272,9 +272,7 @@ const dbInit = {
 
 	// 2.0 及之前：最终表结构一次 batch 建好，不再逐步 ALTER
 	async intDB(c) {
-		const noticeContent = 'This project is for learning and communication only. Illegal use is prohibited.<br>Please comply with local laws. The author assumes no legal liability.' +
-			'<br><br>' +
-			'本项目仅供学习交流，禁止用于违法业务。<br>请遵守当地法规，作者不承担任何法律责任。';
+		const noticeContent = 'Bu proje yalnızca eğitim ve iletişim amaçlıdır. Yasa dışı kullanımı yasaktır.<br>Lütfen yerel yasalara uyun. Yazar hiçbir yasal sorumluluk kabul etmez.';
 
 		try {
 			await c.env.db.batch([
@@ -486,40 +484,40 @@ const dbInit = {
 				`).bind(noticeContent),
 				c.env.db.prepare(`
 					INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES
-					(1, '邮件', NULL, 0, 0, 0),
-					(2, '邮件删除', 'email:delete', 1, 2, 1),
-					(3, '邮件发送', 'email:send', 1, 2, 0),
-					(4, '个人设置', '', 0, 1, 2),
-					(5, '用户注销', 'my:delete', 4, 2, 0),
-					(6, '用户信息', NULL, 0, 1, 3),
-					(7, '用户查看', 'user:query', 6, 2, 0),
-					(8, '密码修改', 'user:set-pwd', 6, 2, 2),
-					(9, '状态修改', 'user:set-status', 6, 2, 3),
-					(10, '权限修改', 'user:set-type', 6, 2, 4),
-					(11, '用户删除', 'user:delete', 6, 2, 7),
-					(13, '权限控制', '', 0, 1, 5),
-					(14, '身份查看', 'role:query', 13, 2, 0),
-					(15, '身份修改', 'role:set', 13, 2, 1),
-					(16, '身份删除', 'role:delete', 13, 2, 2),
-					(17, '系统设置', '', 0, 1, 6),
-					(18, '设置查看', 'setting:query', 17, 2, 0),
-					(19, '设置修改', 'setting:set', 17, 2, 1),
-					(21, '邮箱侧栏', '', 0, 0, 1),
-					(22, '邮箱查看', 'account:query', 21, 2, 0),
-					(23, '邮箱添加', 'account:add', 21, 2, 1),
-					(24, '邮箱删除', 'account:delete', 21, 2, 2),
-					(25, '用户添加', 'user:add', 6, 2, 1),
-					(26, '发件重置', 'user:reset-send', 6, 2, 6),
-					(27, '邮件列表', '', 0, 1, 4),
-					(28, '邮件查看', 'all-email:query', 27, 2, 0),
-					(29, '邮件删除', 'all-email:delete', 27, 2, 0),
-					(30, '身份添加', 'role:add', 13, 2, -1),
-					(31, '分析页', NULL, 0, 1, 2.1),
-					(32, '数据查看', 'analysis:query', 31, 2, 1),
-					(33, '注册密钥', NULL, 0, 1, 5.1),
-					(34, '密钥查看', 'reg-key:query', 33, 2, 0),
-					(35, '密钥添加', 'reg-key:add', 33, 2, 1),
-					(36, '密钥删除', 'reg-key:delete', 33, 2, 2)
+					(1, 'E-postalar', NULL, 0, 0, 0),
+					(2, 'E-posta sil', 'email:delete', 1, 2, 1),
+					(3, 'E-posta gönder', 'email:send', 1, 2, 0),
+					(4, 'Ayarlar', '', 0, 1, 2),
+					(5, 'Hesabı sil', 'my:delete', 4, 2, 0),
+					(6, 'Kullanıcılar', NULL, 0, 1, 3),
+					(7, 'Kullanıcıları görüntüle', 'user:query', 6, 2, 0),
+					(8, 'Şifre değiştir', 'user:set-pwd', 6, 2, 2),
+					(9, 'Durum değiştir', 'user:set-status', 6, 2, 3),
+					(10, 'Rol değiştir', 'user:set-type', 6, 2, 4),
+					(11, 'Kullanıcı sil', 'user:delete', 6, 2, 7),
+					(13, 'Roller', '', 0, 1, 5),
+					(14, 'Rolleri görüntüle', 'role:query', 13, 2, 0),
+					(15, 'Rol düzenle', 'role:set', 13, 2, 1),
+					(16, 'Rol sil', 'role:delete', 13, 2, 2),
+					(17, 'Sistem ayarları', '', 0, 1, 6),
+					(18, 'Ayarları görüntüle', 'setting:query', 17, 2, 0),
+					(19, 'Ayarları düzenle', 'setting:set', 17, 2, 1),
+					(21, 'E-posta adresleri', '', 0, 0, 1),
+					(22, 'E-posta adreslerini görüntüle', 'account:query', 21, 2, 0),
+					(23, 'E-posta adresi ekle', 'account:add', 21, 2, 1),
+					(24, 'E-posta adresi sil', 'account:delete', 21, 2, 2),
+					(25, 'Kullanıcı ekle', 'user:add', 6, 2, 1),
+					(26, 'Gönderim sayacını sıfırla', 'user:reset-send', 6, 2, 6),
+					(27, 'Tüm e-postalar', '', 0, 1, 4),
+					(28, 'E-postaları görüntüle', 'all-email:query', 27, 2, 0),
+					(29, 'E-posta sil', 'all-email:delete', 27, 2, 0),
+					(30, 'Rol ekle', 'role:add', 13, 2, -1),
+					(31, 'Analiz', NULL, 0, 1, 2.1),
+					(32, 'Verileri görüntüle', 'analysis:query', 31, 2, 1),
+					(33, 'Davet kodu', NULL, 0, 1, 5.1),
+					(34, 'Kodları görüntüle', 'reg-key:query', 33, 2, 0),
+					(35, 'Kod ekle', 'reg-key:add', 33, 2, 1),
+					(36, 'Kod sil', 'reg-key:delete', 33, 2, 2)
 				`),
 				// 先写入默认权限，再创建首个角色。两条语句共用同一个批次。
 				c.env.db.prepare(`
@@ -536,7 +534,7 @@ const dbInit = {
 					INSERT INTO role (
 						role_id, name, key, create_time, sort, description, user_id, is_default, send_count, send_type, account_count, avail_domain, ban_email, ban_email_type
 					)
-					SELECT 1, '普通用户', NULL, '0000-00-00 00:00:00', 0, '只有普通使用权限', 0, 1, NULL, 'ban', 10, '', '', 0
+					SELECT 1, 'Normal Üye', NULL, '0000-00-00 00:00:00', 0, 'Yalnızca normal kullanım izni', 0, 1, NULL, 'ban', 10, '', '', 0
 					WHERE NOT EXISTS (SELECT 1 FROM role)
 				`)
 			]);

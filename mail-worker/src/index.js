@@ -33,12 +33,12 @@ export default {
 		if (url.pathname.startsWith('/oss/')) {
 			const key = url.pathname.slice('/oss/'.length);
 			const resp = await r2Service.toObjResp({ env }, key);
-			return resp || new Response('Not Found', { status: 404 });
+			return resp || new Response('Bulunamadı', { status: 404 });
 		}
 
 		 if (['/static/','/attachments/'].some(p => url.pathname.startsWith(p))) {
 			 const resp = await r2Service.toObjResp({ env }, url.pathname.substring(1));
-			 return resp || new Response('Not Found', { status: 404 });
+			 return resp || new Response('Bulunamadı', { status: 404 });
 		 }
 
 		return env.assets.fetch(req);

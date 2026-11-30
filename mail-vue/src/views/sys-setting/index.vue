@@ -768,7 +768,7 @@ Authorization: &lt;secret&gt;</pre>
               <el-option key="primary" :label="$t('primary')" value="primary"/>
               <el-option key="success" :label="$t('success')" value="success"/>
               <el-option key="warning" :label="$t('warning')" value="warning"/>
-              <el-option key="info" label="Info" value="info"/>
+              <el-option key="info" :label="$t('info')" value="info"/>
             </el-select>
             <el-select v-model="noticeForm.noticePosition">
               <template #prefix>

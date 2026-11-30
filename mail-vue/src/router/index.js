@@ -137,12 +137,12 @@ function loadBackground(next) {
         };
 
         img.onerror = () => {
-            console.warn("背景图片加载失败:", img.src);
+            console.warn("Arka plan görseli yüklenemedi:", img.src);
             next()
         };
 
         setTimeout(() => {
-            console.warn("背景加载超时，已放行");
+            console.warn("Arka plan görseli yükleme zaman aşımına uğradı, devam edildi");
             next()
         }, 3000)
 

@@ -23,7 +23,7 @@ const telegramService = {
 		const result = await jwtUtils.verifyToken(c, token);
 
 		if (!result) {
-			return emailTextTemplate('Access denied')
+			return emailTextTemplate('Erişim reddedildi')
 		}
 
 		const emailRow = await orm(c).select().from(email).where(eq(email.emailId, result.emailId)).get();
@@ -39,7 +39,7 @@ const telegramService = {
 			}
 
 		} else {
-			return emailTextTemplate('The email does not exist')
+			return emailTextTemplate('E-posta bulunamadı')
 		}
 
 	},
@@ -56,7 +56,7 @@ const telegramService = {
 		const inlineKeyboard = [
 			[
 				{
-					text: 'View',
+					text: 'Görüntüle',
 					web_app: { url: webAppUrl }
 				}
 			]

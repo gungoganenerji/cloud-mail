@@ -403,6 +403,7 @@ const tr = {
     none: 'Yok',
     primary: 'Birincil',
     success: 'Başarılı',
+    info: 'Bilgi',
     bucket: 'Kova',
     endpoint: 'Uç nokta',
     region: 'Bölge',
