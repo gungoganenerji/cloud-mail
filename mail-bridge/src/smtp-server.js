@@ -331,6 +331,13 @@ class SmtpSession {
 		}
 
 		if (upper.startsWith('RCPT TO:')) {
+			// MAIL FROM ile aynı sözleşme (E-017): kimliksiz istemci zarf
+			// kuramaz. Önceden 250 dönüyor, DATA'ya girip 20 MB'a kadar
+			// gövdeyi ayrıştırtabiliyordu.
+			if (!this.client.token) {
+				this.send('530 Authentication required');
+				return;
+			}
 			const addr = line.slice('RCPT TO:'.length).trim().replace(/^<|>$/g, '');
 			if (this.rcptTo.length >= MAX_RCPT_TO) {
 				this.send('452 Too many recipients');
@@ -384,6 +391,14 @@ class SmtpSession {
 	}
 
 	async handleData(rawEmail, envelope) {
+		// Hesap kontrolü ayrıştırmadan ÖNCE: kimlik doğrulanmış ama hesabı
+		// çözülememiş oturum 20 MB'lık gövdeyi boşuna ayrıştırmasın (E-017).
+		const accountId = this.account ? this.account.accountId : null;
+		if (!accountId) {
+			this.send('451 No account found, please re-authenticate');
+			return;
+		}
+
 		const { headers } = parseMimePart(rawEmail);
 		const { textBody, htmlBody, attachments } = extractTextHtml(rawEmail);
 
@@ -399,12 +414,6 @@ class SmtpSession {
 			.filter(a => !taken.has(a.address.toLowerCase()));
 
 		const subject = decodeHeaderWord(headers['subject'] || '');
-
-		const accountId = this.account ? this.account.accountId : null;
-		if (!accountId) {
-			this.send('451 No account found, please re-authenticate');
-			return;
-		}
 
 		const payload = {
 			accountId,

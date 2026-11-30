@@ -56,6 +56,11 @@ function makeSession(SmtpSession) {
 		maxSyncEmails: 10,
 		smtpDomain: 'smtp.test',
 	});
+	// E-017'den sonra zarf kurmak kimlik ister: bu tezgah girdi sınırlarını
+	// yetkili bir oturumda ölçer, kimlik akışını değil.
+	session.client.token = 'tok';
+	session.account = { accountId: 1 };
+	session.client.request = async () => ({ emailId: 1 });
 	session.start();
 	return {
 		session,

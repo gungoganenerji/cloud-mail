@@ -1,0 +1,8 @@
+{"i":0,"name":"kimliksiz RCPT → 530","ok":false}
+{"i":1,"name":"kimliksiz RCPT → zarf boş","ok":false}
+{"i":2,"name":"kimliksiz DATA → reddedilir","ok":false}
+{"i":3,"name":"kimliksiz → /email/send çağrılmaz","ok":true}
+{"i":4,"name":"kimliksiz MAIL → 530 (regresyon)","ok":true}
+{"i":5,"name":"kimlikli RCPT → 250 (regresyon)","ok":true}
+{"i":6,"name":"kimlikli → /email/send çağrılır (regresyon)","ok":true}
+{"i":7,"name":"RCPT sınırı 452 (E-006 regresyonu)","ok":true}
