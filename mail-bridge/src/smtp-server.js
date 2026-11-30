@@ -9,6 +9,10 @@ const MAX_DATA_BYTES = 20 * 1024 * 1024; // 20 MB
 // ayrıştırılıyordu (enjeksiyon).
 const MAX_LINE_BYTES = 64 * 1024;
 const MAX_RCPT_TO = 1000;
+// Kimlik denemesi sınırı (E-018): sayaç yokken tek bağlantıda sınırsız
+// parola denemesi yapılabiliyor, her biri worker'a bir /login isteği
+// gönderiyordu. Köprü brute-force için sınırsız bir vekildi.
+const MAX_AUTH_ATTEMPTS = 5;
 
 function parseAddress(str) {
 	if (!str) return [];
@@ -163,6 +167,7 @@ class SmtpSession {
 		this.state = 'GREETING';
 		this.authStep = null;
 		this.authUser = null;
+		this.authAttempts = 0;   // E-018: bağlantı başına kimlik denemesi
 		this.mailFrom = '';
 		this.rcptTo = [];
 		this.dataMode = false;
@@ -381,9 +386,18 @@ class SmtpSession {
 	}
 
 	async doAuth(username, password) {
+		// Deneme sayacı worker çağrısından ÖNCE artar (E-018): aksi hâlde
+		// başarısız her deneme worker'da bir parola doğrulama maliyeti üretir.
+		this.authAttempts++;
+		if (this.authAttempts > MAX_AUTH_ATTEMPTS) {
+			this.send('421 4.7.0 Too many authentication attempts');
+			this.socket.destroy();
+			return;
+		}
 		try {
 			await this.client.login(username, password);
 			this.account = await this.client.resolveAccount(username);
+			this.authAttempts = 0;
 			this.send('235 2.7.0 Authentication successful');
 		} catch (err) {
 			this.send('535 5.7.8 Authentication credentials invalid');

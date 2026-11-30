@@ -1,0 +1,9 @@
+{"i":0,"name":"SMTP PLAIN: deneme sınırlanır","ok":false}
+{"i":1,"name":"SMTP LOGIN: deneme sınırlanır","ok":false}
+{"i":2,"name":"IMAP LOGIN: deneme sınırlanır","ok":false}
+{"i":3,"name":"IMAP AUTHENTICATE: deneme sınırlanır","ok":false}
+{"i":4,"name":"SMTP: sınır sonrası bağlantı kapanır","ok":false}
+{"i":5,"name":"IMAP: sınır sonrası bağlantı kapanır","ok":false}
+{"i":6,"name":"SMTP: doğru parola hâlâ çalışır","ok":true}
+{"i":7,"name":"IMAP: doğru parola hâlâ çalışır","ok":true}
+{"i":8,"name":"sınırın altındaki denemeler geçer","ok":true}

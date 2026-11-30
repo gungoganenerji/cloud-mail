@@ -16,6 +16,7 @@ const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN AUTH=LOGIN ID IDLE LITERAL+ UNSELECT 
 // doğrulamasından önce bile tek bağlantı süreci OOM'a sürükleyebiliyordu.
 const MAX_LINE_BYTES = 64 * 1024;            // CRLF'e kadar tek komut satırı
 const MAX_LITERAL_BYTES = 1024 * 1024;       // APPEND dışı literal gövdesi
+const MAX_AUTH_ATTEMPTS = 5;                 // bağlantı başına kimlik denemesi (E-018)
 
 const MAILBOXES = [
 	{ name: 'INBOX', type: 0, attrs: '\\HasNoChildren' },
@@ -222,6 +223,7 @@ class ImapSession {
 		this.authLoginTag = null;
 		this.authLoginStep = null;
 		this.authLoginUser = null;
+		this.authAttempts = 0;   // E-018: bağlantı başına kimlik denemesi
 		this.processing = Promise.resolve();
 	}
 
@@ -631,9 +633,18 @@ class ImapSession {
 	}
 
 	async authenticate(tag, email, password) {
+		// Deneme sayacı worker çağrısından ÖNCE artar (E-018): sayaç yokken
+		// tek bağlantıda sınırsız parola denemesi yapılabiliyordu.
+		this.authAttempts++;
+		if (this.authAttempts > MAX_AUTH_ATTEMPTS) {
+			this.send('* BYE Too many authentication attempts');
+			this.socket.destroy();
+			return;
+		}
 		try {
 			await this.client.login(email, password);
 			this.account = await this.client.resolveAccount(email);
+			this.authAttempts = 0;
 			this.state = 'AUTH';
 			this.send(`${tag} OK [CAPABILITY ${CAPABILITIES}] Logged in`);
 		} catch (err) {
