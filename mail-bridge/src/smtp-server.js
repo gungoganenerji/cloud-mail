@@ -115,8 +115,12 @@ function extractTextHtml(raw) {
 		if (ct.startsWith('multipart/')) {
 			const boundaryM = ct.match(/boundary="?([^";]+)"?/i);
 			if (!boundaryM) return;
-			const boundary = '--' + boundaryM[1];
-			const parts = body.split(new RegExp(boundary + '(?:--)?'));
+			// E-024: boundary'yi regex olarak DERLEME. Değer gelen mailin
+			// başlığından gelir; RFC 2046 metakarakterlere izin verir, yani
+			// "(a+)+$" gibi bir değer geri izlemeyi patlatıp tüm köprüyü
+			// dondururdu (Node tek iş parçacıklı). Düz string bölme yeterli.
+			const delimiter = '--' + boundaryM[1];
+			const parts = body.split(delimiter);
 			for (const part of parts) {
 				const trimmed = part.replace(/^\r?\n/, '');
 				if (trimmed && trimmed !== '--' && trimmed.trim() !== '--') {

@@ -1,0 +1,4 @@
+{"i":0,"name":"düz boundary doğru bölünür, artık sızmaz","ok":true}
+{"i":1,"name":"+ içeren boundary doğru bölünür, artık sızmaz","ok":false}
+{"i":2,"name":". içeren boundary doğru bölünür, artık sızmaz","ok":true}
+{"i":3,"name":"(a+)+$ boundary köprüyü kilitlemez","ok":false}
