@@ -3,8 +3,10 @@
 const tls = require('tls');
 const { getConfig } = require('./config');
 const { loadTlsCredentials } = require('./cert-manager');
-const { createImapServer, ImapSession } = require('./imap-server');
+const { ImapSession } = require('./imap-server');
 const { SmtpSession } = require('./smtp-server');
+
+const RENEW_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily
 
 async function main() {
 	const config = getConfig();
@@ -14,23 +16,22 @@ async function main() {
 		process.exit(1);
 	}
 
-	console.log(`[boot] cloud-mail-bridge starting...`);
+	console.log('[boot] cloud-mail-bridge starting...');
 	console.log(`[boot] Target cloud-mail: ${config.cloudMailUrl}`);
 
-	const tlsCredentials = await loadTlsCredentials(config);
+	let tlsCredentials = await loadTlsCredentials(config);
 
 	const smtpEnabled = Boolean(config.smtpDomain);
 	if (smtpEnabled) {
 		console.log(`[boot] SMTP bridge enabled → ${config.smtpDomain}`);
 	}
 
-	// Single TLS server on one port with SNI-based IMAP/SMTP routing.
-	// After TLS handshake socket.servername contains the hostname the
-	// client used (e.g. imap.domain.com vs smtp.domain.com).
-	const secureCtx = tls.createSecureContext({
-		key: tlsCredentials.key,
-		cert: tlsCredentials.cert,
+	// ── Single TLS port with SNI routing: IMAP ↔ SMTP ─────────────────────────
+	const buildSecureContext = (creds) => tls.createSecureContext({
+		key: creds.key,
+		cert: creds.cert,
 	});
+	let secureCtx = buildSecureContext(tlsCredentials);
 
 	const server = tls.createServer(
 		{
@@ -44,19 +45,37 @@ async function main() {
 			const isSmtp = smtpEnabled && config.smtpDomain && sni === config.smtpDomain.toLowerCase();
 
 			if (isSmtp) {
-				const session = new SmtpSession(socket, config);
-				session.start();
+				new SmtpSession(socket, config).start();
 			} else {
-				const session = new ImapSession(socket, config);
-				session.start();
+				new ImapSession(socket, config).start();
 			}
 		}
 	);
 
+	// ── Certificate auto-renewal (hot-swap, no restart, no downtime) ──────────
+	// Let's Encrypt certs are valid 90 days; cert-manager renews below 15 days.
+	const canAutoRenew = config.imapDomain && config.cfApiToken && config.acmeEmail;
+	if (canAutoRenew) {
+		const timer = setInterval(async () => {
+			try {
+				const fresh = await loadTlsCredentials(config);
+				if (fresh.cert === tlsCredentials.cert) return;
+
+				tlsCredentials = fresh;
+				secureCtx = buildSecureContext(fresh);
+				server.setSecureContext({ key: fresh.key, cert: fresh.cert });
+				console.log('[cert] Certificate renewed and hot-swapped');
+			} catch (err) {
+				console.error('[cert] Renewal check failed:', err.message);
+			}
+		}, RENEW_CHECK_INTERVAL_MS);
+		timer.unref();
+	}
+
 	server.listen(config.port, config.host, () => {
 		console.log(`[boot] IMAP4rev1 (TLS) listening on ${config.host}:${config.port} → ${config.imapDomain || 'localhost'}`);
 		if (smtpEnabled) {
-			console.log(`[boot] SMTP    (TLS) listening on ${config.host}:${config.port} → ${config.smtpDomain}`);
+			console.log(`[boot] SMTP     (TLS) listening on ${config.host}:${config.port} → ${config.smtpDomain}`);
 		}
 	});
 

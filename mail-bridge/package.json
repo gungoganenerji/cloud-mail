@@ -5,7 +5,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node test/bridge.test.js"
+    "test": "node --test test/bridge.test.js"
   },
   "engines": {
     "node": ">=20.0.0"

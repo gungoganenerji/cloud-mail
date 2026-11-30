@@ -35,7 +35,16 @@ function createMockCloudMail() {
 				type: 0,
 				createTime: '2026-11-30 12:00:00',
 				messageId: '<msg-101@example.com>',
-				attList: [],
+				attList: [
+					{
+						attId: 1,
+						emailId: 101,
+						key: 'attachments/abc123/test.txt',
+						filename: 'test.txt',
+						mimeType: 'text/plain',
+						size: 22,
+					},
+				],
 			},
 			{
 				emailId: 105,
@@ -106,6 +115,11 @@ function createMockCloudMail() {
 				const parsed = JSON.parse(body);
 				state.sentPayloads.push(parsed);
 				return sendOk({ emailId: 999 });
+			}
+
+			if (url.pathname.startsWith('/attachments/')) {
+				res.setHeader('Content-Type', 'text/plain');
+				return res.end('Merhaba ek dosya icerigi');
 			}
 
 			res.statusCode = 404;
@@ -305,6 +319,9 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		assert.match(listRes, /"INBOX"/);
 		assert.match(listRes, /"Sent"/);
 
+		const nsRes = await imapClient.cmd('A3b', 'NAMESPACE');
+		assert.match(nsRes, /\* NAMESPACE/);
+
 		const selectRes = await imapClient.cmd('A4', 'SELECT INBOX');
 		assert.match(selectRes, /\* 2 EXISTS/);
 		assert.match(selectRes, /UIDNEXT 106/);
@@ -319,6 +336,20 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		const fetchBody = await imapClient.cmd('A7', 'UID FETCH 101 BODY[]');
 		assert.match(fetchBody, /Subject: =\?UTF-8\?B\?/);
 		assert.deepEqual(state.markedRead, [101]);
+
+		// Attachment present → multipart/mixed + BODYSTRUCTURE with MIXED
+		assert.match(fetchBody, /multipart\/mixed/);
+		assert.match(fetchBody, /test\.txt/);
+
+		const bodyStruct = await imapClient.cmd('A7b', 'UID FETCH 101 (BODYSTRUCTURE)');
+		assert.match(bodyStruct, /MIXED/);
+
+		// APPEND must be accepted (Outlook saves a Sent copy after SMTP)
+		imapClient.socket.write('A7c APPEND "Sent" (\\Seen) {10}\r\n');
+		await imapClient.waitFor(/^\+ /m);
+		imapClient.socket.write('0123456789');
+		const appendRes = await imapClient.waitFor(/^A7c (OK|NO|BAD) /m);
+		assert.match(appendRes, /A7c OK/);
 
 		const storeDel = await imapClient.cmd('A8', 'UID STORE 105 +FLAGS (\\Deleted)');
 		assert.match(storeDel, /\\Deleted/);
@@ -369,6 +400,46 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		assert.equal(state.sentPayloads.length, 1);
 		assert.equal(state.sentPayloads[0].subject, 'Test Gonderilen Mail');
 		assert.deepEqual(state.sentPayloads[0].receiveEmail, ['alice@example.com']);
+
+		// ── Second message: multipart with an attachment + Cc ──
+		await smtpClient.cmd('MAIL FROM:<me@mydomain.com>', '250');
+		await smtpClient.cmd('RCPT TO:<alice@example.com>', '250');
+		smtpClient.send('DATA');
+		await smtpClient.waitFor(/^354 /m);
+
+		const attContent = Buffer.from('EK DOSYA ICERIGI').toString('base64');
+		const multipart = [
+			'From: Me <me@mydomain.com>',
+			'To: Alice <alice@example.com>',
+			'Cc: carol@example.com',
+			'Subject: Ekli Mail',
+			'MIME-Version: 1.0',
+			'Content-Type: multipart/mixed; boundary="BND"',
+			'',
+			'--BND',
+			'Content-Type: text/plain; charset="UTF-8"',
+			'',
+			'Ekli mail govdesi.',
+			'--BND',
+			'Content-Type: application/pdf; name="rapor.pdf"',
+			'Content-Transfer-Encoding: base64',
+			'Content-Disposition: attachment; filename="rapor.pdf"',
+			'',
+			attContent,
+			'--BND--',
+		].join('\r\n');
+
+		smtpClient.send(multipart);
+		await smtpClient.cmd('.', '250');
+
+		assert.equal(state.sentPayloads.length, 2);
+		const second = state.sentPayloads[1];
+		assert.equal(second.subject, 'Ekli Mail');
+		assert.deepEqual(second.ccEmail, ['carol@example.com']);
+		assert.equal(second.attachments.length, 1);
+		assert.equal(second.attachments[0].filename, 'rapor.pdf');
+		assert.equal(second.attachments[0].type, 'application/pdf');
+		assert.equal(second.attachments[0].content, attContent);
 
 		await smtpClient.cmd('QUIT', '221');
 	} catch (err) {

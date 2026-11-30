@@ -3,11 +3,7 @@
 const crypto = require('crypto');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/**
- * Encodes non-ASCII header text using RFC 2047 UTF-8 Base64.
- */
 function encodeHeaderWord(str) {
 	if (!str) return '';
 	const clean = String(str).replace(/[\r\n]+/g, ' ');
@@ -43,15 +39,12 @@ function formatAddressList(rawList, fallbackEmail, fallbackName) {
 			.filter(Boolean)
 			.join(', ');
 	}
-	if (fallbackEmail) {
-		return formatAddress(fallbackName || '', fallbackEmail);
-	}
+	if (fallbackEmail) return formatAddress(fallbackName || '', fallbackEmail);
 	return '<unknown@localhost>';
 }
 
 function parseDate(createTime) {
 	if (!createTime) return new Date();
-	// cloud-mail stores SQLite CURRENT_TIMESTAMP as "YYYY-MM-DD HH:MM:SS" (UTC)
 	const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(createTime)
 		? createTime.replace(' ', 'T') + 'Z'
 		: createTime;
@@ -79,6 +72,11 @@ function wrapBase64(str) {
 	return b64.replace(/.{1,76}/g, '$&\r\n').replace(/\r\n$/, '');
 }
 
+function bufToBase64Lines(buf) {
+	const b64 = buf.toString('base64');
+	return b64.replace(/.{1,76}/g, '$&\r\n').replace(/\r\n$/, '');
+}
+
 function stripHtml(html) {
 	if (!html) return '';
 	return String(html)
@@ -94,10 +92,14 @@ function stripHtml(html) {
 		.trim();
 }
 
+const ATT_MAX_BYTES = 4 * 1024 * 1024;   // 4 MB per attachment
+const ATT_TOTAL_MAX = 10 * 1024 * 1024;  // 10 MB total per email
+
 /**
- * Builds an RFC 5322 MIME message (headers + body) from a cloud-mail email row.
+ * Builds an RFC 5322 MIME message from a cloud-mail email row.
+ * fetchAttachment(key) → Buffer | null  (optional; pass null to skip)
  */
-function buildRawMime(email) {
+async function buildRawMime(email, fetchAttachment = null) {
 	const fromEmail = email.sendEmail || email.senderEmail || 'unknown@localhost';
 	const fromHeader = formatAddress(email.name || '', fromEmail);
 	const toHeader = formatAddressList(email.recipient, email.toEmail, email.toName);
@@ -110,12 +112,12 @@ function buildRawMime(email) {
 		? (email.messageId.startsWith('<') ? email.messageId : `<${email.messageId}>`)
 		: `<cm-${email.emailId}@cloud-mail.local>`;
 
-	const headers = [
+	const baseHeaders = [
 		`From: ${fromHeader}`,
 		`To: ${toHeader}`,
 	];
-	if (ccHeader) headers.push(`Cc: ${ccHeader}`);
-	headers.push(
+	if (ccHeader) baseHeaders.push(`Cc: ${ccHeader}`);
+	baseHeaders.push(
 		`Subject: ${subject}`,
 		`Date: ${dateHeader}`,
 		`Message-ID: ${msgId}`,
@@ -123,64 +125,148 @@ function buildRawMime(email) {
 	);
 	if (email.inReplyTo) {
 		const replyTo = email.inReplyTo.startsWith('<') ? email.inReplyTo : `<${email.inReplyTo}>`;
-		headers.push(`In-Reply-To: ${replyTo}`);
+		baseHeaders.push(`In-Reply-To: ${replyTo}`);
 	}
 
 	const htmlBody = (email.content || '').trim();
 	let textBody = (email.text || '').trim();
-	if (!textBody && htmlBody) {
-		textBody = stripHtml(htmlBody);
-	}
+	if (!textBody && htmlBody) textBody = stripHtml(htmlBody);
 
-	// Append attachment info cleanly if attachments exist
+	// ── Fetch attachment data ──────────────────────────────────────────────────
 	const attList = Array.isArray(email.attList) ? email.attList : [];
-	if (attList.length > 0) {
-		const attLines = attList.map(a => `- ${a.filename || 'dosya'} (${a.size || 0} bytes)`);
-		textBody = `${textBody}\n\n--- Ekler ---\n${attLines.join('\n')}`.trim();
+	const attData = []; // { att, buf }
+
+	if (fetchAttachment && attList.length > 0) {
+		let totalFetched = 0;
+		for (const att of attList) {
+			if (!att.key) continue;
+			if (totalFetched >= ATT_TOTAL_MAX) break;
+			const remaining = ATT_TOTAL_MAX - totalFetched;
+			const limit = Math.min(ATT_MAX_BYTES, remaining);
+			const buf = await fetchAttachment(att.key, limit).catch(() => null);
+			if (buf) {
+				attData.push({ att, buf });
+				totalFetched += buf.length;
+			}
+		}
 	}
 
-	let bodyPart = '';
-	if (htmlBody && textBody) {
-		const boundary = 'cm_' + crypto.randomBytes(12).toString('hex');
-		headers.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
-		bodyPart = [
-			`--${boundary}`,
+	// If we have attachments that couldn't be fetched, note them in text
+	const skippedAtts = attList.filter(a => !attData.find(d => d.att.key === a.key));
+	if (skippedAtts.length > 0) {
+		const lines = skippedAtts.map(a => `- ${a.filename || 'dosya'} (${a.size ? Math.round(a.size / 1024) + ' KB' : '?'})`);
+		textBody = `${textBody}\n\n--- Ekler (cloud-mail üzerinden görüntüleyiniz) ---\n${lines.join('\n')}`.trim();
+	}
+
+	// ── Build body parts ──────────────────────────────────────────────────────
+	const outerBoundary = 'cm_outer_' + crypto.randomBytes(8).toString('hex');
+	const innerBoundary = 'cm_inner_' + crypto.randomBytes(8).toString('hex');
+	const hasAtts = attData.length > 0;
+	const hasHtml = Boolean(htmlBody);
+	const hasBoth = Boolean(htmlBody && textBody);
+
+	let headerLines;
+	let bodyStr;
+
+	if (hasAtts) {
+		// multipart/mixed → (multipart/alternative | text/plain) + attachments
+		headerLines = [...baseHeaders, `Content-Type: multipart/mixed; boundary="${outerBoundary}"`];
+
+		const innerParts = [];
+		if (hasBoth) {
+			innerParts.push([
+				`--${innerBoundary}`,
+				`Content-Type: text/plain; charset="UTF-8"`,
+				`Content-Transfer-Encoding: base64`,
+				``,
+				wrapBase64(textBody),
+			].join('\r\n'));
+			innerParts.push([
+				`--${innerBoundary}`,
+				`Content-Type: text/html; charset="UTF-8"`,
+				`Content-Transfer-Encoding: base64`,
+				``,
+				wrapBase64(htmlBody),
+			].join('\r\n'));
+		}
+
+		const bodyPartLines = [];
+		// Text/alternative section
+		if (hasBoth) {
+			bodyPartLines.push(`--${outerBoundary}`);
+			bodyPartLines.push(`Content-Type: multipart/alternative; boundary="${innerBoundary}"`);
+			bodyPartLines.push('');
+			bodyPartLines.push(innerParts.join('\r\n'));
+			bodyPartLines.push(`--${innerBoundary}--`);
+		} else {
+			bodyPartLines.push(`--${outerBoundary}`);
+			bodyPartLines.push(`Content-Type: ${hasHtml ? 'text/html' : 'text/plain'}; charset="UTF-8"`);
+			bodyPartLines.push(`Content-Transfer-Encoding: base64`);
+			bodyPartLines.push('');
+			bodyPartLines.push(wrapBase64(htmlBody || textBody));
+		}
+
+		// Attachment sections
+		for (const { att, buf } of attData) {
+			const mime = att.mimeType || 'application/octet-stream';
+			const fname = encodeHeaderWord(att.filename || 'attachment');
+			bodyPartLines.push(`--${outerBoundary}`);
+			bodyPartLines.push(`Content-Type: ${mime}; name="${fname}"`);
+			bodyPartLines.push(`Content-Transfer-Encoding: base64`);
+			bodyPartLines.push(`Content-Disposition: attachment; filename="${fname}"`);
+			bodyPartLines.push('');
+			bodyPartLines.push(bufToBase64Lines(buf));
+		}
+		bodyPartLines.push(`--${outerBoundary}--`);
+		bodyStr = bodyPartLines.join('\r\n') + '\r\n';
+
+	} else if (hasBoth) {
+		headerLines = [...baseHeaders, `Content-Type: multipart/alternative; boundary="${innerBoundary}"`];
+		bodyStr = [
+			`--${innerBoundary}`,
 			`Content-Type: text/plain; charset="UTF-8"`,
 			`Content-Transfer-Encoding: base64`,
 			``,
 			wrapBase64(textBody),
 			``,
-			`--${boundary}`,
+			`--${innerBoundary}`,
 			`Content-Type: text/html; charset="UTF-8"`,
 			`Content-Transfer-Encoding: base64`,
 			``,
 			wrapBase64(htmlBody),
 			``,
-			`--${boundary}--`,
+			`--${innerBoundary}--`,
 			``,
 		].join('\r\n');
-	} else if (htmlBody) {
-		headers.push(
-			`Content-Type: text/html; charset="UTF-8"`,
-			`Content-Transfer-Encoding: base64`,
-		);
-		bodyPart = wrapBase64(htmlBody) + '\r\n';
+
 	} else {
-		headers.push(
-			`Content-Type: text/plain; charset="UTF-8"`,
+		const subtype = hasHtml ? 'HTML' : 'PLAIN';
+		headerLines = [
+			...baseHeaders,
+			`Content-Type: text/${subtype.toLowerCase()}; charset="UTF-8"`,
 			`Content-Transfer-Encoding: base64`,
-		);
-		bodyPart = wrapBase64(textBody || '') + '\r\n';
+		];
+		bodyStr = wrapBase64(htmlBody || textBody || '') + '\r\n';
 	}
 
-	const headerText = headers.join('\r\n') + '\r\n\r\n';
-	const fullText = headerText + bodyPart;
+	const headerText = headerLines.join('\r\n') + '\r\n\r\n';
+	const fullText = headerText + bodyStr;
+	const rawBuf = Buffer.from(fullText, 'utf8');
+	const headerBuf = Buffer.from(headerText, 'utf8');
+	const bodyBuf = Buffer.from(bodyStr, 'utf8');
+
 	return {
-		raw: Buffer.from(fullText, 'utf8'),
-		headerRaw: Buffer.from(headerText, 'utf8'),
-		bodyRaw: Buffer.from(bodyPart, 'utf8'),
-		hasMultipart: Boolean(htmlBody && textBody),
-		hasHtml: Boolean(htmlBody),
+		raw: rawBuf,
+		headerRaw: headerBuf,
+		bodyRaw: bodyBuf,
+		textPartRaw: hasBoth ? Buffer.from(wrapBase64(textBody), 'utf8') : (hasHtml ? null : bodyBuf),
+		htmlPartRaw: hasHtml ? Buffer.from(wrapBase64(htmlBody), 'utf8') : null,
+		hasAtts,
+		hasHtml,
+		hasBoth,
+		attData,
+		outerBoundary,
+		innerBoundary,
 	};
 }
 
@@ -207,41 +293,47 @@ function imapAddressListStruct(rawList, fallbackEmail, fallbackName) {
 		});
 		return `(${structs.join('')})`;
 	}
-	if (fallbackEmail) {
-		return `(${imapAddressStruct(fallbackName || '', fallbackEmail)})`;
-	}
+	if (fallbackEmail) return `(${imapAddressStruct(fallbackName || '', fallbackEmail)})`;
 	return 'NIL';
 }
 
-/**
- * Builds IMAP ENVELOPE response string.
- */
 function buildEnvelope(email) {
 	const date = imapQuote(formatRfc2822Date(email.createTime));
 	const subject = imapQuote(encodeHeaderWord(email.subject || ''));
 	const fromEmail = email.sendEmail || email.senderEmail || 'unknown@localhost';
 	const from = `(${imapAddressStruct(email.name || '', fromEmail)})`;
-	const sender = from;
-	const replyTo = from;
 	const to = imapAddressListStruct(email.recipient, email.toEmail, email.toName);
 	const ccList = parseJsonList(email.cc);
 	const cc = ccList.length > 0 ? imapAddressListStruct(ccList) : 'NIL';
-	const bcc = 'NIL';
 	const inReplyTo = email.inReplyTo ? imapQuote(email.inReplyTo) : 'NIL';
 	const msgId = imapQuote(email.messageId || `<cm-${email.emailId}@cloud-mail.local>`);
-
-	return `(${date} ${subject} ${from} ${sender} ${replyTo} ${to} ${cc} ${bcc} ${inReplyTo} ${msgId})`;
+	return `(${date} ${subject} ${from} ${from} ${from} ${to} ${cc} NIL ${inReplyTo} ${msgId})`;
 }
 
-/**
- * Builds IMAP BODYSTRUCTURE response string matching buildRawMime().
- */
 function buildBodyStructure(mime) {
-	if (mime.hasMultipart) {
-		const part1 = `("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${mime.bodyRaw.length} 1 NIL NIL NIL NIL)`;
-		const part2 = `("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${mime.bodyRaw.length} 1 NIL NIL NIL NIL)`;
-		return `(${part1}${part2} "ALTERNATIVE" ("BOUNDARY" "cm") NIL NIL NIL)`;
+	const textSize = mime.textPartRaw ? mime.textPartRaw.length : mime.bodyRaw.length;
+	const htmlSize = mime.htmlPartRaw ? mime.htmlPartRaw.length : mime.bodyRaw.length;
+
+	if (mime.hasAtts) {
+		const textPart = mime.hasBoth
+			? `(("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${textSize} 1)("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${htmlSize} 1) "ALTERNATIVE" ("BOUNDARY" "${mime.innerBoundary}") NIL NIL NIL)`
+			: `("TEXT" "${mime.hasHtml ? 'HTML' : 'PLAIN'}" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${mime.bodyRaw.length} 1)`;
+
+		const attParts = mime.attData.map(({ att, buf }) => {
+			const mimeType = att.mimeType || 'application/octet-stream';
+			const [type, sub] = mimeType.split('/');
+			const fname = att.filename ? imapQuote(att.filename) : 'NIL';
+			const b64Size = Math.ceil(buf.length / 3) * 4;
+			return `("${(type || 'APPLICATION').toUpperCase()}" "${(sub || 'OCTET-STREAM').toUpperCase()}" NIL NIL NIL "BASE64" ${b64Size} NIL ("ATTACHMENT" ("FILENAME" ${fname})) NIL NIL)`;
+		}).join('');
+
+		return `(${textPart}${attParts} "MIXED" ("BOUNDARY" "${mime.outerBoundary}") NIL NIL NIL)`;
 	}
+
+	if (mime.hasBoth) {
+		return `(("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${textSize} 1)("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${htmlSize} 1) "ALTERNATIVE" ("BOUNDARY" "${mime.innerBoundary}") NIL NIL NIL)`;
+	}
+
 	const subtype = mime.hasHtml ? 'HTML' : 'PLAIN';
 	return `("TEXT" "${subtype}" ("CHARSET" "UTF-8") NIL NIL "BASE64" ${mime.bodyRaw.length} 1 NIL NIL NIL NIL)`;
 }
@@ -251,5 +343,4 @@ module.exports = {
 	buildEnvelope,
 	buildBodyStructure,
 	formatImapInternalDate,
-	DAYS,
 };

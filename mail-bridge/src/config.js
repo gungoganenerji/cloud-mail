@@ -47,6 +47,7 @@ function getConfig() {
 		allowSelfSigned: process.env.ALLOW_SELF_SIGNED === 'true',
 		maxSyncEmails: Math.max(10, Math.min(500, Number(process.env.MAX_SYNC_EMAILS || 100))),
 		cacheTtlMs: Math.max(5, Number(process.env.CACHE_TTL_SECONDS || 20)) * 1000,
+		idlePollSeconds: Math.max(15, Number(process.env.IDLE_POLL_SECONDS || 30)),
 	};
 }
 

@@ -94,11 +94,13 @@ function parseMimePart(raw) {
 function extractTextHtml(raw) {
 	let textBody = '';
 	let htmlBody = '';
+	const attachments = [];
 
 	function walk(raw) {
 		const { headers, body } = parseMimePart(raw);
 		const ct = headers['content-type'] || 'text/plain';
 		const enc = headers['content-transfer-encoding'] || '';
+		const disp = headers['content-disposition'] || '';
 
 		if (ct.startsWith('multipart/')) {
 			const boundaryM = ct.match(/boundary="?([^";]+)"?/i);
@@ -111,7 +113,27 @@ function extractTextHtml(raw) {
 					walk(trimmed);
 				}
 			}
-		} else if (ct.startsWith('text/plain') && !textBody) {
+			return;
+		}
+
+		const isAttachment = /attachment/i.test(disp) ||
+			Boolean(headers['content-id'] && /inline/i.test(disp));
+
+		if (isAttachment) {
+			const nameM = ct.match(/name="?([^";]+)"?/i) || disp.match(/filename="?([^";]+)"?/i);
+			const filename = nameM ? decodeHeaderWord(nameM[1]) : 'attachment';
+			const mimeType = ct.split(';')[0].trim() || 'application/octet-stream';
+			let contentB64;
+			if (enc.toLowerCase().trim() === 'base64') {
+				contentB64 = body.replace(/\s/g, '');
+			} else {
+				contentB64 = Buffer.from(body, 'utf8').toString('base64');
+			}
+			attachments.push({ filename, type: mimeType, content: contentB64 });
+			return;
+		}
+
+		if (ct.startsWith('text/plain') && !textBody) {
 			textBody = decodeTransfer(body, enc);
 		} else if (ct.startsWith('text/html') && !htmlBody) {
 			htmlBody = decodeTransfer(body, enc);
@@ -119,7 +141,7 @@ function extractTextHtml(raw) {
 	}
 
 	walk(raw);
-	return { textBody, htmlBody };
+	return { textBody, htmlBody, attachments };
 }
 
 class SmtpSession {
@@ -316,39 +338,42 @@ class SmtpSession {
 	}
 
 	async handleData(rawEmail) {
-		const { headers, body } = parseMimePart(rawEmail);
-		const { textBody, htmlBody } = extractTextHtml(rawEmail);
+		const { headers } = parseMimePart(rawEmail);
+		const { textBody, htmlBody, attachments } = extractTextHtml(rawEmail);
 
-		// Parse recipients from SMTP envelope
+		// Envelope recipients (RCPT TO) are authoritative for delivery.
 		const toAddrs = this.rcptTo.map(a => ({ name: '', address: a }));
 
-		// Parse Cc from headers
-		const ccRaw = headers['cc'] || '';
-		const ccAddrs = parseAddress(decodeHeaderWord(ccRaw));
+		// Cc/Bcc come from the message headers; drop any that duplicate To.
+		const taken = new Set(toAddrs.map(a => a.address.toLowerCase()));
+		const ccAddrs = parseAddress(decodeHeaderWord(headers['cc'] || ''))
+			.filter(a => !taken.has(a.address.toLowerCase()));
+		ccAddrs.forEach(a => taken.add(a.address.toLowerCase()));
+		const bccAddrs = parseAddress(decodeHeaderWord(headers['bcc'] || ''))
+			.filter(a => !taken.has(a.address.toLowerCase()));
 
-		// Subject
 		const subject = decodeHeaderWord(headers['subject'] || '');
 
-		// In-Reply-To / Message-ID
-		const inReplyTo = (headers['in-reply-to'] || '').trim();
-
-		// Find accountId for the from address
-		let accountId = this.account ? this.account.accountId : null;
+		const accountId = this.account ? this.account.accountId : null;
 		if (!accountId) {
 			this.send('451 No account found, please re-authenticate');
 			return;
 		}
 
+		// NOTE: cloud-mail's /email/send only accepts sendType="reply" together
+		// with a valid emailId of the original message. We don't have a reliable
+		// Message-ID → emailId lookup here, so replies are sent as new messages.
+		// They still appear in the Sent folder; only server-side threading is
+		// skipped (Outlook keeps its own thread view).
 		const payload = {
 			accountId,
 			receiveEmail: toAddrs.map(a => a.address),
 			ccEmail: ccAddrs.map(a => a.address),
-			bccEmail: [],
+			bccEmail: bccAddrs.map(a => a.address),
 			subject,
 			text: textBody || '',
 			content: htmlBody || '',
-			inReplyTo: inReplyTo || undefined,
-			attachments: [],
+			attachments,
 		};
 
 		try {

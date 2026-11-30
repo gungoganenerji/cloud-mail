@@ -9,7 +9,7 @@ const {
 	formatImapInternalDate,
 } = require('./mime-builder');
 
-const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN ID IDLE LITERAL+ UNSELECT';
+const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN ID IDLE LITERAL+ UNSELECT NAMESPACE';
 
 const MAILBOXES = [
 	{ name: 'INBOX', type: 0, attrs: '\\HasNoChildren' },
@@ -192,9 +192,14 @@ class ImapSession {
 		this.messages = []; // sorted ascending by emailId
 		this.deletedUids = new Set();
 		this.folderCache = new Map(); // type -> { ts, messages }
-		this.mimeCache = new Map(); // emailId -> mime object (cleared on folder switch)
+		this.mimeCache = new Map(); // emailId -> Promise<mime> (cleared on folder switch)
 		this.idleTag = null;
 		this.idleTimer = null;
+		this.idlePollTimer = null;
+
+		// APPEND drain state
+		this.appendTag = null;
+		this.appendDrainRemaining = 0;
 
 		// Stream parsing state for IMAP literals
 		this.buffer = Buffer.alloc(0);
@@ -223,6 +228,7 @@ class ImapSession {
 
 		this.socket.on('close', () => {
 			if (this.idleTimer) clearInterval(this.idleTimer);
+			if (this.idlePollTimer) clearInterval(this.idlePollTimer);
 			this.mimeCache.clear();
 			this.folderCache.clear();
 		});
@@ -242,6 +248,27 @@ class ImapSession {
 
 	async consumeBuffer() {
 		while (this.buffer.length > 0) {
+
+			// ── APPEND drain mode: discard literal bytes without storing ──────────
+			if (this.appendDrainRemaining > 0) {
+				const take = Math.min(this.appendDrainRemaining, this.buffer.length);
+				this.buffer = this.buffer.subarray(take);
+				this.appendDrainRemaining -= take;
+				if (this.appendDrainRemaining === 0 && this.appendTag) {
+					// Drain done — flush trailing \r\n then acknowledge
+					const tag = this.appendTag;
+					this.appendTag = null;
+					// Skip one CRLF that follows the literal
+					if (this.buffer.length >= 2 && this.buffer[0] === 0x0d && this.buffer[1] === 0x0a) {
+						this.buffer = this.buffer.subarray(2);
+					} else if (this.buffer.length >= 1 && this.buffer[0] === 0x0a) {
+						this.buffer = this.buffer.subarray(1);
+					}
+					this.send(`${tag} OK [APPENDUID 1 1] APPEND completed`);
+				}
+				continue;
+			}
+
 			if (this.literalRemaining > 0) {
 				const take = Math.min(this.literalRemaining, this.buffer.length);
 				this.literalChunks.push(this.buffer.subarray(0, take));
@@ -280,8 +307,25 @@ class ImapSession {
 			// Check for IMAP literal marker {N} or {N+} at end of line
 			const litMatch = fullLine.match(/\{(\d+)(\+)?\}$/);
 			if (litMatch) {
-				this.pendingLine = fullLine.slice(0, litMatch.index);
-				this.literalRemaining = Number(litMatch[1]);
+				const literalSize = Number(litMatch[1]);
+				const head = fullLine.slice(0, litMatch.index);
+
+				// APPEND: discard the literal bytes instead of buffering them in
+				// RAM. cloud-mail persists sent mails itself, so the copy Outlook
+				// uploads is redundant — we only need to acknowledge it.
+				if (/\bAPPEND\b/i.test(head)) {
+					const tagMatch = head.trim().match(/^(\S+)/);
+					this.appendTag = tagMatch ? tagMatch[1] : null;
+					this.appendDrainRemaining = literalSize;
+					this.pendingLine = '';
+					if (!litMatch[2]) {
+						this.send('+ Ready for literal data');
+					}
+					continue;
+				}
+
+				this.pendingLine = head;
+				this.literalRemaining = literalSize;
 				if (!litMatch[2]) {
 					this.send('+ Ready for literal data');
 				}
@@ -302,6 +346,10 @@ class ImapSession {
 				if (this.idleTimer) {
 					clearInterval(this.idleTimer);
 					this.idleTimer = null;
+				}
+				if (this.idlePollTimer) {
+					clearInterval(this.idlePollTimer);
+					this.idlePollTimer = null;
 				}
 				const tag = this.idleTag;
 				this.idleTag = null;
@@ -406,6 +454,23 @@ class ImapSession {
 				this.handleList(tag, cmd, argStr);
 				return;
 
+			case 'NAMESPACE':
+				this.send('* NAMESPACE (("" "/")) NIL NIL');
+				this.send(`${tag} OK NAMESPACE completed`);
+				return;
+
+			case 'APPEND':
+				this.handleAppend(tag, argStr);
+				return;
+
+			case 'SUBSCRIBE':
+			case 'UNSUBSCRIBE':
+			case 'CREATE':
+			case 'DELETE':
+			case 'RENAME':
+				this.send(`${tag} OK ${cmd} completed`);
+				return;
+
 			case 'SELECT':
 			case 'EXAMINE':
 				await this.handleSelect(tag, argStr, cmd === 'EXAMINE');
@@ -426,9 +491,7 @@ class ImapSession {
 			case 'IDLE':
 				this.idleTag = tag;
 				this.send('+ idling');
-				this.idleTimer = setInterval(() => {
-					this.send('* OK still here');
-				}, 60000);
+				this.startIdlePolling();
 				return;
 		}
 
@@ -467,9 +530,25 @@ class ImapSession {
 				this.send(`${tag} OK CHECK completed`);
 				return;
 
+			case 'COPY':
+				// Cross-folder copy is a no-op here: cloud-mail stores Sent
+				// mails itself via the SMTP bridge, so acknowledge gracefully.
+				this.send(`${tag} OK [COPYUID 1 1 1] COPY completed`);
+				return;
+
 			default:
 				this.send(`${tag} BAD Unknown or unsupported command ${cmd}`);
 		}
+	}
+
+	/**
+	 * APPEND is sent by Outlook right after SMTP delivery to store a copy in
+	 * the Sent folder. cloud-mail already persists the sent mail itself, so the
+	 * literal is drained in consumeBuffer() and we simply acknowledge it.
+	 * Reaching this method means the literal was already consumed inline.
+	 */
+	handleAppend(tag, argStr) {
+		this.send(`${tag} OK [APPENDUID 1 1] APPEND completed`);
 	}
 
 	async handleAuthenticatePlain(tag, b64) {
@@ -518,6 +597,43 @@ class ImapSession {
 		});
 		this.folderCache.set(mailbox.type, { ts: Date.now(), messages });
 		return messages;
+	}
+
+	/**
+	 * IDLE support: while the client sits in IDLE we poll cloud-mail for new
+	 * mail and push untagged EXISTS / RECENT responses so Outlook refreshes
+	 * without the user pulling to refresh.
+	 */
+	startIdlePolling() {
+		const intervalMs = Math.max(15, Number(this.config.idlePollSeconds || 30)) * 1000;
+
+		// Keepalive so proxies don't drop an idle connection.
+		this.idleTimer = setInterval(() => {
+			this.send('* OK still here');
+		}, 60000);
+
+		this.idlePollTimer = setInterval(async () => {
+			if (!this.selectedMailbox || !this.idleTag) return;
+			try {
+				const before = this.messages.length;
+				const fresh = await this.loadFolderMessages(this.selectedMailbox, true);
+
+				if (fresh.length > before) {
+					// Preserve local \Seen flags already reported to the client.
+					const seenIds = new Set(
+						this.messages.filter(m => m.unread !== 0).map(m => m.emailId)
+					);
+					for (const m of fresh) {
+						if (seenIds.has(m.emailId)) m.unread = 1;
+					}
+					this.messages = fresh;
+					this.send(`* ${fresh.length} EXISTS`);
+					this.send('* 1 RECENT');
+				}
+			} catch (err) {
+				console.error('[imap] IDLE poll failed:', err.message);
+			}
+		}, intervalMs);
 	}
 
 	async handleSelect(tag, argStr, readOnly) {
@@ -612,18 +728,26 @@ class ImapSession {
 		this.send(`${tag} OK SEARCH completed`);
 	}
 
+	/**
+	 * Returns a cached Promise<mime> so concurrent FETCHes share one build and
+	 * the cache stays bounded for the 128 MB RAM budget.
+	 */
 	getMime(msg) {
-		let mime = this.mimeCache.get(msg.emailId);
-		if (!mime) {
-			mime = buildRawMime(msg);
+		let promise = this.mimeCache.get(msg.emailId);
+		if (!promise) {
+			const fetcher = (key, maxBytes) => this.client.fetchAttachment(key, maxBytes);
+			promise = buildRawMime(msg, fetcher).catch(err => {
+				console.error('[imap] buildRawMime failed:', err.message);
+				return buildRawMime(msg, null);
+			});
 			// Keep mimeCache bounded for 128 MB RAM limit
-			if (this.mimeCache.size > 40) {
+			if (this.mimeCache.size > 20) {
 				const oldestKey = this.mimeCache.keys().next().value;
 				this.mimeCache.delete(oldestKey);
 			}
-			this.mimeCache.set(msg.emailId, mime);
+			this.mimeCache.set(msg.emailId, promise);
 		}
-		return mime;
+		return promise;
 	}
 
 	getFlagsList(msg) {
@@ -658,7 +782,7 @@ class ImapSession {
 			const key = isUid ? msg.emailId : seq;
 			if (!wanted.has(key)) continue;
 
-			const mime = this.getMime(msg);
+			const mime = await this.getMime(msg);
 			const chunks = [];
 			let markSeen = false;
 
@@ -703,7 +827,29 @@ class ImapSession {
 					} else if (secUpper.startsWith('HEADER.FIELDS (')) {
 						const fieldList = section.slice(section.indexOf('(') + 1, section.lastIndexOf(')')).split(/\s+/);
 						dataBuf = extractHeaderFields(mime.headerRaw, fieldList);
-					} else if (secUpper === 'TEXT' || secUpper === '1' || secUpper === '2') {
+					} else if (secUpper === 'TEXT') {
+						dataBuf = mime.bodyRaw;
+					} else if (mime.hasAtts) {
+						// multipart/mixed → part 1 = body (alternative or single),
+						// part 2..N = attachments
+						if (secUpper === '1') {
+							dataBuf = mime.bodyRaw;
+						} else if (secUpper === '1.1') {
+							dataBuf = mime.textPartRaw || mime.bodyRaw;
+						} else if (secUpper === '1.2') {
+							dataBuf = mime.htmlPartRaw || mime.bodyRaw;
+						} else if (/^\d+$/.test(secUpper)) {
+							const entry = mime.attData[Number(secUpper) - 2];
+							if (entry) dataBuf = entry.buf;
+						}
+					} else if (mime.hasBoth) {
+						// multipart/alternative → part 1 = text, part 2 = html
+						if (secUpper === '1' || secUpper === '1.1') {
+							dataBuf = mime.textPartRaw || mime.bodyRaw;
+						} else if (secUpper === '2' || secUpper === '1.2') {
+							dataBuf = mime.htmlPartRaw || mime.bodyRaw;
+						}
+					} else if (secUpper === '1') {
 						dataBuf = mime.bodyRaw;
 					}
 

@@ -140,6 +140,30 @@ class CloudMailClient {
 			query: { emailIds: emailIds.map(Number).join(',') },
 		});
 	}
+
+	/**
+	 * Fetches an attachment from cloud-mail R2 storage.
+	 * `key` is the R2 key (e.g. "attachments/<hash>.pdf") which the worker
+	 * serves directly at "/<key>", so no prefix juggling is needed.
+	 * Returns a Buffer, or null when missing/too large.
+	 */
+	async fetchAttachment(key, maxBytes = 4 * 1024 * 1024) {
+		if (!key) return null;
+		const encodedPath = String(key).split('/').map(encodeURIComponent).join('/');
+		const url = `${this.baseUrl}/${encodedPath}`;
+		try {
+			const res = await this.fetchImpl(url, {
+				headers: this.token ? { Authorization: this.token } : {},
+			});
+			if (!res.ok) return null;
+			const contentLength = Number(res.headers.get('content-length') || 0);
+			if (contentLength > maxBytes) return null;
+			const buf = Buffer.from(await res.arrayBuffer());
+			return buf.length <= maxBytes ? buf : null;
+		} catch {
+			return null;
+		}
+	}
 }
 
 module.exports = { CloudMailClient };
