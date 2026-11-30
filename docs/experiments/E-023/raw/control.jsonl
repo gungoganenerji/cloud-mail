@@ -1,0 +1,5 @@
+{"i":0,"name":"30 dışındaki hesap bulunur","ok":false}
+{"i":1,"name":"eşleşme yoksa sessizce başka hesap seçilmez","ok":false}
+{"i":2,"name":"eşleşen hesap seçilir","ok":true}
+{"i":3,"name":"tek hesap olsa da eşleşmeyen giriş sessiz seçilmez","ok":false}
+{"i":4,"name":"eşleşme büyük/küçük harf duyarsız","ok":true}

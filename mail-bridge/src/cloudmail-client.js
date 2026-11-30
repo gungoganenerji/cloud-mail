@@ -71,23 +71,38 @@ class CloudMailClient {
 	}
 
 	async listAccounts() {
-		const data = await this.request('/account/list', {
-			query: { accountId: 0, size: 30 },
-		});
-		return Array.isArray(data) ? data : [];
+		// E-023: /account/list tek sayfada en çok 30 hesap döner. Giriş adresi
+		// 30 dışındaysa eskiden eşleşme bulunamıyor ve sessizce accounts[0]
+		// seçiliyordu — kullanıcı başka bir hesabın postasını görüyordu.
+		const all = [];
+		let cursor = 0;
+		for (;;) {
+			const page = await this.request('/account/list', {
+				query: { accountId: cursor, size: 30 },
+			});
+			const batch = Array.isArray(page) ? page : [];
+			if (batch.length === 0) break;
+			all.push(...batch);
+			const last = batch[batch.length - 1].accountId;
+			if (batch.length < 30 || !(last > cursor)) break;
+			cursor = last;
+		}
+		return all;
 	}
 
 	/**
-	 * Resolves the target accountId for the logged-in user.
-	 * Matches loginEmail if present; otherwise returns the first account.
+	 * Resolves the account that belongs to the logged-in user.
+	 * E-023: eşleşme yoksa artık sessizce başka hesaba düşmüyor — yanlış
+	 * hesabın postasını göstermek/silmek yerine oturum kurulmuyor.
 	 */
 	async resolveAccount(loginEmail) {
 		const accounts = await this.listAccounts();
-		if (accounts.length === 0) {
-			throw new Error('No mail accounts found for this user');
-		}
 		const normalized = (loginEmail || '').trim().toLowerCase();
-		return accounts.find(a => (a.email || '').toLowerCase() === normalized) || accounts[0];
+		const match = accounts.find(a => (a.email || '').toLowerCase() === normalized);
+		if (!match) {
+			throw new Error(`No account matches login address ${loginEmail}`);
+		}
+		return match;
 	}
 
 	/**
