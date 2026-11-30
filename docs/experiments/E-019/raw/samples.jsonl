@@ -1,0 +1,6 @@
+{"i":0,"name":"request: asılı fetch zaman aşımına uğrar","ok":true}
+{"i":1,"name":"request: hata ayırt edilebilir (timeout/abort)","ok":true}
+{"i":2,"name":"fetchAttachment: asılı R2 zaman aşımına uğrar","ok":true}
+{"i":3,"name":"normal istek etkilenmez","ok":true}
+{"i":4,"name":"request: fetch AbortSignal alır","ok":true}
+{"i":5,"name":"fetchAttachment: fetch AbortSignal alır","ok":true}

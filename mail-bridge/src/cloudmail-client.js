@@ -9,6 +9,14 @@ class CloudMailClient {
 		this.token = null;
 		this.maxSyncEmails = options.maxSyncEmails || 100;
 		this.fetchImpl = options.fetchImpl || globalThis.fetch;
+		// E-019: asılı bir worker/R2 çağrısı IMAP oturumunun işleme zincirini
+		// süresiz kilitliyordu. Her dış çağrı kendi zaman aşımıyla döner.
+		this.timeoutMs = options.timeoutMs || 30000;
+	}
+
+	/** Zaman aşımı sinyali; fetch AbortError fırlatır, çağıran ayırt edebilir. */
+	_signal() {
+		return AbortSignal.timeout(this.timeoutMs);
 	}
 
 	async request(path, { method = 'GET', body = null, query = null } = {}) {
@@ -35,6 +43,7 @@ class CloudMailClient {
 			method,
 			headers,
 			body: body !== null ? JSON.stringify(body) : undefined,
+			signal: this._signal(),
 		});
 
 		const json = await res.json().catch(() => null);
@@ -187,6 +196,7 @@ class CloudMailClient {
 		try {
 			const res = await this.fetchImpl(url, {
 				headers: this.token ? { Authorization: this.token } : {},
+				signal: this._signal(),
 			});
 			if (!res.ok) return null;
 			const contentLength = Number(res.headers.get('content-length') || 0);
