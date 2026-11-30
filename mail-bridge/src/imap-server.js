@@ -702,12 +702,30 @@ class ImapSession {
 					.filter(x => !freshIds.has(x.id))
 					.sort((a, b) => b.seq - a.seq);
 
-				if (removed.length === 0 && fresh.length === this.messages.length) return;
+				// Bayrak değişimini bildir (E-012): sunucuda okunan mail
+				// Outlook'ta okunmamış kalıyordu. Yerel \Seen işareti korunur
+				// (seenIds), yalnızca sunucunun okundu dediği yayınlanır.
+				const flagChanges = [];
+				for (let idx = 0; idx < fresh.length; idx++) {
+					const before = this.messages.find(m => m.emailId === fresh[idx].emailId);
+					if (before && before.unread !== fresh[idx].unread) {
+						flagChanges.push({ seq: idx + 1, msg: fresh[idx] });
+					}
+				}
+
+				const prevLen = this.messages.length;
+				if (removed.length === 0 && fresh.length === prevLen
+					&& flagChanges.length === 0) return;
 
 				for (const r of removed) this.send(`* ${r.seq} EXPUNGE`);
 				this.messages = fresh;
 				// EXISTS mutlak sayıdır; EXPUNGE'lardan sonra göndermek güvenli.
-				this.send(`* ${fresh.length} EXISTS`);
+				if (removed.length > 0 || fresh.length !== prevLen) {
+					this.send(`* ${fresh.length} EXISTS`);
+				}
+				for (const f of flagChanges) {
+					this.send(`* ${f.seq} FETCH (FLAGS (${this.getFlagsList(f.msg).join(' ')}) UID ${f.msg.emailId})`);
+				}
 			} catch (err) {
 				console.error('[imap] IDLE poll failed:', err.message);
 			}

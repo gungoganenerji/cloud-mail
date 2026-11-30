@@ -1,0 +1,8 @@
+{"i":0,"name":"sunucuda okundu → FETCH FLAGS bildirilir","ok":true}
+{"i":1,"name":"sunucuda okundu → \\Seen yayınlanır","ok":true}
+{"i":2,"name":"sunucuda okundu → yerel durum güncellenir","ok":true}
+{"i":3,"name":"bayrak değişimi EXISTS üretmez","ok":true}
+{"i":4,"name":"değişiklik yoksa sessiz","ok":true}
+{"i":5,"name":"istemcinin \\Seen işareti korunur (E-011)","ok":true}
+{"i":6,"name":"silme + bayrak aynı turda: ikisi de bildirilir","ok":true}
+{"i":7,"name":"EXPUNGE sonrası FETCH sıra numarası doğru","ok":true}
