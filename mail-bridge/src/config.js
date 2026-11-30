@@ -51,6 +51,8 @@ function getConfig() {
 		// Boşta kalan bağlantıyı düşür (E-020). IDLE keepalive'ı 60 sn olduğu
 		// için varsayılan ondan uzun; aksi hâlde meşru IDLE oturumu düşer.
 		socketIdleTimeoutMs: Math.max(120000, Number(process.env.SOCKET_IDLE_TIMEOUT_SECONDS || 300) * 1000),
+		// E-021: tek TLS portunda eşzamanlı bağlantı tavanı (IMAP+SMTP ortak).
+		maxConnections: Math.max(1, Number(process.env.MAX_CONNECTIONS || 200)),
 	};
 }
 

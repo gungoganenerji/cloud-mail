@@ -1,0 +1,5 @@
+{"i":0,"name":"sınırın altında tüm bağlantılar kabul edilir","ok":true}
+{"i":1,"name":"sınır tam değerinde tüm bağlantılar kabul edilir","ok":true}
+{"i":2,"name":"sınırın üstünde fazlası düşürülür","ok":true}
+{"i":3,"name":"sınır yapılandırılabilir","ok":true}
+{"i":4,"name":"sınır yoksa bağlantı düşürülmez","ok":true}

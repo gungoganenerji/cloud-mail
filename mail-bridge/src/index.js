@@ -8,6 +8,47 @@ const { SmtpSession } = require('./smtp-server');
 
 const RENEW_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily
 
+/**
+ * Tek TLS portu, SNI ile IMAP ↔ SMTP yönlendirmesi.
+ * E-021: eşzamanlı bağlantı sayısı `config.maxConnections` ile sınırlanır;
+ * aşılırsa Node yeni bağlantıyı el sıkışmadan önce kapatır.
+ * Dönen sunucunun `refreshCredentials(creds)` metodu sertifikayı sıcak değiştirir
+ * (SNI bağlamı da güncellenir).
+ */
+function createBridgeServer(config, tlsCredentials) {
+	let secureCtx = tls.createSecureContext({
+		key: tlsCredentials.key,
+		cert: tlsCredentials.cert,
+	});
+
+	const server = tls.createServer(
+		{
+			SNICallback: (_servername, cb) => cb(null, secureCtx),
+			key: tlsCredentials.key,
+			cert: tlsCredentials.cert,
+			minVersion: 'TLSv1.2',
+		},
+		(socket) => {
+			const sni = (socket.servername || '').toLowerCase();
+			const isSmtp = Boolean(config.smtpDomain) && sni === String(config.smtpDomain).toLowerCase();
+
+			if (isSmtp) {
+				new SmtpSession(socket, config).start();
+			} else {
+				new ImapSession(socket, config).start();
+			}
+		}
+	);
+
+	server.refreshCredentials = (creds) => {
+		secureCtx = tls.createSecureContext({ key: creds.key, cert: creds.cert });
+		server.setSecureContext({ key: creds.key, cert: creds.cert });
+	};
+
+	if (config.maxConnections) server.maxConnections = config.maxConnections;
+	return server;
+}
+
 async function main() {
 	const config = getConfig();
 
@@ -27,30 +68,7 @@ async function main() {
 	}
 
 	// ── Single TLS port with SNI routing: IMAP ↔ SMTP ─────────────────────────
-	const buildSecureContext = (creds) => tls.createSecureContext({
-		key: creds.key,
-		cert: creds.cert,
-	});
-	let secureCtx = buildSecureContext(tlsCredentials);
-
-	const server = tls.createServer(
-		{
-			SNICallback: (_servername, cb) => cb(null, secureCtx),
-			key: tlsCredentials.key,
-			cert: tlsCredentials.cert,
-			minVersion: 'TLSv1.2',
-		},
-		(socket) => {
-			const sni = (socket.servername || '').toLowerCase();
-			const isSmtp = smtpEnabled && config.smtpDomain && sni === config.smtpDomain.toLowerCase();
-
-			if (isSmtp) {
-				new SmtpSession(socket, config).start();
-			} else {
-				new ImapSession(socket, config).start();
-			}
-		}
-	);
+	const server = createBridgeServer(config, tlsCredentials);
 
 	// ── Certificate auto-renewal (hot-swap, no restart, no downtime) ──────────
 	// Let's Encrypt certs are valid 90 days; cert-manager renews below 15 days.
@@ -62,8 +80,7 @@ async function main() {
 				if (fresh.cert === tlsCredentials.cert) return;
 
 				tlsCredentials = fresh;
-				secureCtx = buildSecureContext(fresh);
-				server.setSecureContext({ key: fresh.key, cert: fresh.cert });
+				server.refreshCredentials(fresh);
 				console.log('[cert] Certificate renewed and hot-swapped');
 			} catch (err) {
 				console.error('[cert] Renewal check failed:', err.message);
@@ -88,7 +105,11 @@ async function main() {
 	process.on('SIGTERM', shutdown);
 }
 
-main().catch((err) => {
-	console.error('[fatal]', err);
-	process.exit(1);
-});
+if (require.main === module) {
+	main().catch((err) => {
+		console.error('[fatal]', err);
+		process.exit(1);
+	});
+}
+
+module.exports = { createBridgeServer };
