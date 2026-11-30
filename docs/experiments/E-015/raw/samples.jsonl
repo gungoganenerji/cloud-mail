@@ -1,0 +1,7 @@
+{"i":0,"name":"tek mail → gönderilir ve zarf sıfırlanır","ok":true}
+{"i":1,"name":"gönderim sürerken yeni zarf korunur","ok":true}
+{"i":2,"name":"gönderim sürerken yeni DATA modu korunur","ok":true}
+{"i":3,"name":"gönderim sürerken yalnızca MAIL FROM gelirse korunur","ok":true}
+{"i":4,"name":"iki ardışık mail de doğru alıcıya gider","ok":true}
+{"i":5,"name":"gönderim başarısızsa zarf yine sıfırlanır","ok":true}
+{"i":6,"name":"RSET zarfı temizler","ok":true}

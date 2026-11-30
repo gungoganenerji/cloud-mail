@@ -232,7 +232,12 @@ class SmtpSession {
 				const rawEmail = this.unstuffDots(this.dataBuffer.slice(0, endIdx));
 				this.dataBuffer = '';
 				this.dataMode = false;
-				this.handleData(rawEmail).catch(err => {
+				// Zarfı gönderim başlamadan kopyala ve senkron sıfırla: RFC 2920
+				// pipelining'de istemci hemen yeni zarf kurabilir; sıfırlama
+				// gönderimin sonunda yapılırsa o yeni zarfı silerdi (E-015).
+				const envelope = { rcptTo: this.rcptTo.slice() };
+				this.resetEnvelope();
+				this.handleData(rawEmail, envelope).catch(err => {
 					console.error('[smtp] handleData error:', err.message);
 					this.send('451 Temporary failure, please try again');
 				});
@@ -378,12 +383,12 @@ class SmtpSession {
 		}
 	}
 
-	async handleData(rawEmail) {
+	async handleData(rawEmail, envelope) {
 		const { headers } = parseMimePart(rawEmail);
 		const { textBody, htmlBody, attachments } = extractTextHtml(rawEmail);
 
 		// Envelope recipients (RCPT TO) are authoritative for delivery.
-		const toAddrs = this.rcptTo.map(a => ({ name: '', address: a }));
+		const toAddrs = (envelope ? envelope.rcptTo : this.rcptTo).map(a => ({ name: '', address: a }));
 
 		// Cc/Bcc come from the message headers; drop any that duplicate To.
 		const taken = new Set(toAddrs.map(a => a.address.toLowerCase()));
@@ -437,8 +442,6 @@ class SmtpSession {
 			console.error('[smtp] send error:', err.message);
 			this.send(`451 Temporary failure: ${err.message.slice(0, 60)}`);
 		}
-
-		this.resetEnvelope();
 	}
 
 	/**
