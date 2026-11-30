@@ -4,6 +4,12 @@ const { CloudMailClient } = require('./cloudmail-client');
 
 const MAX_DATA_BYTES = 20 * 1024 * 1024; // 20 MB
 
+// İstemci kontrollü girdi sınırları (E-006). DATA dışı komut satırı ve alıcı
+// sayısı sınırsızdı; ayrıca 552 sonrası gövdenin kalanı komut olarak
+// ayrıştırılıyordu (enjeksiyon).
+const MAX_LINE_BYTES = 64 * 1024;
+const MAX_RCPT_TO = 1000;
+
 function parseAddress(str) {
 	if (!str) return [];
 	const result = [];
@@ -162,6 +168,7 @@ class SmtpSession {
 		this.dataMode = false;
 		this.dataBuffer = '';
 		this.dataBytes = 0;
+		this.oversizeDiscard = false;   // 552 sonrası bitiş işaretine kadar yut
 		this.rawHeaders = {};
 		this.lineBuffer = '';
 		this.client = new CloudMailClient(config.cloudMailUrl, {
@@ -197,9 +204,12 @@ class SmtpSession {
 			this.lineBuffer = '';
 			this.dataBytes = Buffer.byteLength(this.dataBuffer, 'utf8');
 
-			if (this.dataBytes > MAX_DATA_BYTES) {
+			if (this.dataBytes > MAX_DATA_BYTES && !this.oversizeDiscard) {
 				this.send('552 Message too large');
-				this.resetEnvelope();
+				// Gövdenin kalanı hâlâ sokette. dataMode'u kapatmak onu komut
+				// olarak ayrıştırırdı (E-006); bitiş işaretine kadar yut.
+				this.oversizeDiscard = true;
+				this.dataBuffer = '';
 				return;
 			}
 
@@ -211,6 +221,14 @@ class SmtpSession {
 				cutLen = 0;
 			}
 			if (endIdx !== -1) {
+				if (this.oversizeDiscard) {
+					// Boyut aşımı bildirildi; gövde atılır, oturum temiz devam eder.
+					this.dataBuffer = '';
+					this.dataMode = false;
+					this.oversizeDiscard = false;
+					this.resetEnvelope();
+					return;
+				}
 				const rawEmail = this.unstuffDots(this.dataBuffer.slice(0, endIdx));
 				this.dataBuffer = '';
 				this.dataMode = false;
@@ -222,11 +240,19 @@ class SmtpSession {
 			return;
 		}
 
+		// DATA dışı: satır sonu gelmeden tampon sınırı aştıysa bağlantıyı düşür.
+		if (this.lineBuffer.length > MAX_LINE_BYTES) {
+			this.send('500 Line too long');
+			this.socket.destroy();
+			return;
+		}
+
 		let nlIdx;
 		while ((nlIdx = this.lineBuffer.indexOf('\n')) !== -1) {
 			const line = this.lineBuffer.slice(0, nlIdx).replace(/\r$/, '');
 			this.lineBuffer = this.lineBuffer.slice(nlIdx + 1);
 			this.handleLine(line.trim());
+			if (this.socket.destroyed) return;
 		}
 	}
 
@@ -301,6 +327,10 @@ class SmtpSession {
 
 		if (upper.startsWith('RCPT TO:')) {
 			const addr = line.slice('RCPT TO:'.length).trim().replace(/^<|>$/g, '');
+			if (this.rcptTo.length >= MAX_RCPT_TO) {
+				this.send('452 Too many recipients');
+				return;
+			}
 			this.rcptTo.push(addr);
 			this.send('250 Ok');
 			return;
@@ -439,6 +469,7 @@ class SmtpSession {
 		this.dataMode = false;
 		this.dataBuffer = '';
 		this.dataBytes = 0;
+		this.oversizeDiscard = false;
 	}
 }
 

@@ -1,0 +1,7 @@
+{"i":0,"name":"CRLF’siz dev komut satırı sınırlanır","ok":false}
+{"i":1,"name":"RCPT TO sayısı sınırlanır","ok":false}
+{"i":2,"name":"552 sonrası kalan gövde komut sayılmaz","ok":false}
+{"i":3,"name":"normal DATA akışı çalışır","ok":true}
+{"i":4,"name":"sınır içi komut satırı işlenir","ok":true}
+{"i":5,"name":"aşırı DATA hâlâ reddedilir (552)","ok":true}
+{"i":6,"name":"aşım sonrası oturum yeniden kullanılabilir","ok":true}
