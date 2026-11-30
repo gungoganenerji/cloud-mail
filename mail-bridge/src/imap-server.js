@@ -204,6 +204,7 @@ class ImapSession {
 		this.deletedUids = new Set();
 		this.folderCache = new Map(); // type -> { ts, messages }
 		this.mimeCache = new Map(); // emailId -> Promise<mime> (cleared on folder switch)
+		this.uidNextHighWater = new Map(); // type -> UIDNEXT yüksek-su işareti (E-013)
 		this.idleTag = null;
 		this.idleTimer = null;
 		this.idlePollTimer = null;
@@ -749,7 +750,7 @@ class ImapSession {
 
 		const exists = this.messages.length;
 		const firstUnseenIdx = this.messages.findIndex(m => m.unread === 0);
-		const uidNext = exists > 0 ? this.messages[exists - 1].emailId + 1 : 1;
+		const uidNext = this.computeUidNext();
 
 		this.send(`* ${exists} EXISTS`);
 		this.send(`* 0 RECENT`);
@@ -772,7 +773,7 @@ class ImapSession {
 		}
 		const msgs = await this.loadFolderMessages(mailbox);
 		const unseen = msgs.filter(m => m.unread === 0).length;
-		const uidNext = msgs.length > 0 ? msgs[msgs.length - 1].emailId + 1 : 1;
+		const uidNext = this.computeUidNext(msgs, mailbox);
 		const reqItems = (args[1] || 'MESSAGES UNSEEN').replace(/[()]/g, '').toUpperCase().split(/\s+/);
 
 		const parts = [];
@@ -944,6 +945,21 @@ class ImapSession {
 			this.mimeCache.set(msg.emailId, promise);
 		}
 		return promise;
+	}
+
+	/**
+	 * RFC 3501 §2.3.1.1: UIDNEXT hiçbir zaman azalmaz. Son mailin emailId'sinden
+	 * türetmek, en yeni mail silinince değeri geriye götürüyordu; istemci
+	 * UIDNEXT'i yüksek-su işareti olarak önbelleğe aldığı için yeni mail
+	 * aralığı boşalıyordu (E-013). İşaret klasör başına tutulur: INBOX'ın
+	 * yüksek emailId'si Sent'in UIDNEXT'ini şişirmemeli.
+	 */
+	computeUidNext(messages = this.messages, mailbox = this.selectedMailbox) {
+		const type = mailbox ? mailbox.type : -1;
+		const last = messages.length > 0 ? messages[messages.length - 1].emailId + 1 : 1;
+		const high = Math.max(last, this.uidNextHighWater.get(type) || 1);
+		this.uidNextHighWater.set(type, high);
+		return high;
 	}
 
 	getFlagsList(msg) {

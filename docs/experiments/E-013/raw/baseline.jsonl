@@ -1,0 +1,8 @@
+{"i":0,"name":"10 mail → UIDNEXT 11","ok":true}
+{"i":1,"name":"en yeni silindi → UIDNEXT geri gitmez","ok":false}
+{"i":2,"name":"kutu boşaldı → UIDNEXT geri gitmez","ok":false}
+{"i":3,"name":"yeni mail → UIDNEXT artar","ok":true}
+{"i":4,"name":"STATUS == SELECT UIDNEXT","ok":true}
+{"i":5,"name":"STATUS tekrarlanabilir","ok":true}
+{"i":6,"name":"silme sonrası STATUS geri gitmez","ok":false}
+{"i":7,"name":"boş kutu → UIDNEXT 1","ok":true}

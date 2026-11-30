@@ -1,0 +1,6 @@
+{"i":0,"name":"INBOX yüksek UID → Sent kendi uzayında","ok":true}
+{"i":1,"name":"Sent yüksek UID → INBOX kendi uzayında","ok":true}
+{"i":2,"name":"her kutu kendi içinde monoton","ok":true}
+{"i":3,"name":"bir kutudaki silme diğerini etkilemez","ok":true}
+{"i":4,"name":"STATUS da klasör başına doğru","ok":true}
+{"i":5,"name":"boş klasör kendi başına 1 verir","ok":true}
