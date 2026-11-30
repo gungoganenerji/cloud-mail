@@ -6,10 +6,10 @@
         <div>{{settingStore.settings.title}}</div>
       </div>
       <button v-perm="'email:send'" class="compose-bar" type="button" @click="openCompose">
-        <Icon icon="hugeicons:quill-write-01" width="22" height="22" />
+        <Icon icon="material-symbols:edit-outline" width="24" height="24"/>
         <span>{{ $t('compose') }}</span>
       </button>
-      <el-menu :collapse="false" text-color="#fff" active-text-color="#fff" style="margin-top: 6px">
+      <el-menu :collapse="false" style="margin-top: 8px">
         <el-menu-item @click="router.push({name: 'email'})" index="email"
                       :class="route.meta.name === 'email' ? 'choose-item' : ''">
           <Icon icon="hugeicons:mailbox-01" width="20" height="20" />
@@ -104,30 +104,31 @@ function openCompose() {
 }
 
 .title {
-  margin: 10px 6px;
-  height: 45px;
-  border-radius: 6px;
+  margin: 10px 12px 2px;
+  height: 48px;
+  border-radius: var(--app-radius-pill);
   display: flex;
   position: relative;
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.2px;
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  color: #ffffff;
-  transition: all 0.3s ease;
+  color: var(--app-text);
   max-width: 240px;
-  padding: 0 10px;
+  padding: 0 8px;
+
   > div {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    max-width: calc(240px - 20px - 32px - 5px);
+    max-width: calc(240px - 20px - 30px - 10px);
   }
 
   .logo {
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 30px;
     flex-shrink: 0;
     object-fit: contain;
   }
@@ -137,38 +138,45 @@ function openCompose() {
     position: absolute;
     font-size: 12px;
     right: 8px;
-    color: #ffffff;
+    color: var(--app-text-muted);
   }
 
 }
 
 .title.title-display {
-  font-family: "BAHAMASB", Inter, "Helvetica Neue", Helvetica, sans-serif;
+  font-family: "Google Sans", Roboto, "Segoe UI", system-ui, sans-serif;
   font-size: 22px;
-  font-weight: normal;
+  font-weight: 500;
 }
 
 .compose-bar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 12px;
   width: calc(100% - 24px);
-  height: 42px;
-  margin-right: 12px;
-  margin-left: 12px;
-  margin-bottom: 15px;
+  height: 56px;
+  margin: 8px 12px 16px;
+  padding: 0 20px;
   border: 0;
-  border-radius: 8px;
-  background: #1890ff;
-  color: #ffffff;
+  border-radius: 16px;
+  background: var(--app-compose-bg);
+  color: var(--app-compose-text);
   font-family: inherit;
   font-size: 15px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
+  box-shadow: var(--app-shadow-1);
+  transition: background-color 150ms ease, box-shadow 150ms ease;
 
   &:hover {
-    background: #1064c0;
+    background: var(--app-compose-hover);
+    box-shadow: var(--app-shadow-2);
+  }
+
+  &:active {
+    background: var(--app-compose-hover);
   }
 
   @media (max-width: 767px) {
@@ -177,27 +185,36 @@ function openCompose() {
 }
 
 .manage-title {
-  margin-top: 12px;
-  padding-left: 20px;
-  color: #fff;
+  margin-top: 18px;
+  margin-bottom: 4px;
+  padding-left: 26px;
+  color: var(--app-text-muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .el-menu-item {
-  margin: 3px 12px !important;
-  border-radius: 6px;
-  height: 36px;
-  padding: 10px !important;
+  margin: 1px 8px 1px 0 !important;
+  border-radius: 0 999px 999px 0;
+  height: 38px;
+  padding: 0 12px 0 24px !important;
+  color: var(--app-icon);
+  font-size: 14px;
 }
 
 .choose-item {
-  font-weight: 400;
+  font-weight: 600;
+  color: var(--app-selected-text) !important;
   background: var(--aside-menu-active-background) !important;
-  backdrop-filter: blur(4px);
+}
+
+.choose-item :deep(.iconify) {
+  color: var(--app-selected-text);
 }
 
 @media (hover: hover) {
   .el-menu-item:hover {
-    background: rgba(255, 255, 255, 0.08) !important;
+    background: var(--app-nav-hover) !important;
   }
 }
 
@@ -211,7 +228,7 @@ function openCompose() {
 }
 
 :deep(.el-menu-item) {
-  background: var(--aside-backgound);
+  background: transparent;
 }
 
 :deep(.el-menu) {
@@ -220,12 +237,12 @@ function openCompose() {
 
 .el-menu {
   border-right: 0;
-  width: 260px;
+  width: 256px;
 }
 
 :deep(.el-divider__text) {
   background: var(--aside-backgound);
-  color: #FFFFFF;
+  color: var(--app-text-muted);
 }
 
 .scroll {

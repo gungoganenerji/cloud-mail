@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div v-if="analysisLoading" class="analysis-loading">
     <loading/>
   </div>
@@ -88,8 +88,8 @@
             <span>{{ $t('emailSource') }}</span>
             <span class="source-button" v-if="false">
               <el-radio-group v-model="checkedSourceType">
-                <el-radio-button label="发件人" value="sender"/>
-                <el-radio-button label="邮箱" value="email"/>
+                <el-radio-button :label="$t('sender')" value="sender"/>
+                <el-radio-button :label="$t('emailAccount')" value="email"/>
               </el-radio-group>
             </span>
           </div>
@@ -187,8 +187,8 @@ const emailColumnData = {
 
 const topic = computed(() => ({
   color: uiStore.dark ? '#E5EAF3' : '#303133',
-  background: uiStore.dark ? '#141414' : '#FFFFFF',
-  borderColor: uiStore.dark ? '#141414' : '#FFFFFF',
+  background: uiStore.dark ? '#1f1f1f' : '#ffffff',
+  borderColor: uiStore.dark ? '#1f1f1f' : '#ffffff',
   scaleLineColor: uiStore.dark ? '#636466' : '#CDD0D6',
   crossColor: uiStore.dark ? '#8D9095' : '#A8ABB2',
   axisColor: uiStore.dark ? '#A3A6AD' : '#909399',

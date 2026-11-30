@@ -15,13 +15,9 @@ export async function init() {
     const accountStore = useAccountStore();
 
     const token = localStorage.getItem('token');
-    if (!settingStore.lang) {
-        let lang = navigator.language.split('-')[0]
-        lang = lang === 'zh' ? lang : 'en'
-        settingStore.lang = lang
-    }
-
-    i18n.global.locale.value = settingStore.lang
+    // Arayüz yalnızca Türkçe sunulur; tarayıcı dilinden bağımsız sabitlenir.
+    settingStore.lang = 'tr'
+    i18n.global.locale.value = 'tr'
 
     let setting = null;
 

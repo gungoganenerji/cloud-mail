@@ -31,6 +31,7 @@ const props = defineProps({
 
 
 const {locale} = useI18n()
+void locale
 const emit = defineEmits(['change','focus']);
 const editor = shallowRef(null);
 const isInitialized = ref(false);
@@ -58,13 +59,7 @@ watch(() => [uiStore.dark, settingStore.lang], () => {
   initEditor();
 });
 
-const language = computed(() => {
-  if (locale.value === 'zh') {
-    return 'zh_CN'
-  }
-
-  return 'en'
-})
+const language = computed(() => 'tr')
 
 function clearEditor() {
   if (editor.value) {

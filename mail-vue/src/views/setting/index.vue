@@ -32,21 +32,6 @@
         </div>
       </div>
     </div>
-    <div class="language">
-      <div class="title">{{$t('language')}}</div>
-      <div class="language-row setting-row">
-        <div>{{$t('preferredLanguage')}}</div>
-        <el-select
-            :model-value="langSelect"
-            class="language-select"
-            placeholder="Select"
-            @change="changeLang"
-        >
-          <el-option label="中文" value="zh" @pointerdown.prevent.stop="changeLang('zh')"/>
-          <el-option label="English" value="en" @pointerdown.prevent.stop="changeLang('en')"/>
-        </el-select>
-      </div>
-    </div>
     <div class="preference-item">
       <div class="title" id="theme-label">{{$t('themeStyle')}}</div>
       <ThemeSelector/>
@@ -88,19 +73,16 @@ import router from "@/router/index.js";
 import {accountSetName} from "@/request/account.js";
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
-import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import ThemeSelector from "@/components/theme-selector/index.vue";
 
 const { t } = useI18n()
 const accountStore = useAccountStore()
-const settingStore = useSettingStore()
 const uiStore = useUiStore()
 const userStore = useUserStore();
 const setPwdLoading = ref(false)
 const setNameShow = ref(false)
 const accountName = ref(null)
-const langSelect = ref(settingStore.lang)
 
 defineOptions({
   name: 'setting'
@@ -143,17 +125,6 @@ function setName() {
   }).catch(() => {
     userStore.user.name = name
   })
-}
-
-function changeLang(lang) {
-  let setting = {}
-  try {
-    setting = JSON.parse(localStorage.getItem('setting') || '{}')
-  } catch (e) {
-    setting = {}
-  }
-  localStorage.setItem('setting', JSON.stringify({...setting, lang}))
-  window.location.reload()
 }
 
 const pwdShow = ref(false)
@@ -295,8 +266,7 @@ function submitPwd() {
     }
   }
 
-  .preference-item,
-  .language {
+  .preference-item {
     display: flex;
     flex-direction: column;
     gap: 20px;

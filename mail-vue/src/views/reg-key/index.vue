@@ -193,26 +193,10 @@ const compareByLengthAndUpperCase = (a, b, key) => {
 function formatUserCreateTime(regKey) {
   const createTime = tzDayjs(regKey.createTime);
   const currentYear = dayjs().year();
-  const expireYear = createTime.year();
 
-  if (settingStore.lang === 'en') {
-
-    if (expireYear === currentYear) {
-      return createTime.format('MMM D, HH:mm');
-    } else {
-      return createTime.format('MMM D, YYYY HH:mm');
-    }
-
-  } else {
-
-    if (expireYear === currentYear) {
-      return createTime.format('M月D日 HH:mm');
-    } else {
-      return createTime.format('YYYY年M月D日 HH:mm');
-    }
-
-  }
-
+  return createTime.year() === currentYear
+      ? createTime.format('D MMM, HH:mm')
+      : createTime.format('D MMM YYYY HH:mm');
 }
 
 function toExpireUtc(expireTime) {
@@ -222,21 +206,10 @@ function toExpireUtc(expireTime) {
 function formatExpireTime(expireTime) {
   const expireDate = tzDayjs(expireTime).subtract(1, 'second');
   const currentYear = dayjs().year();
-  const expireYear = expireDate.year();
 
-  if (settingStore.lang === 'en') {
-
-    return expireYear === currentYear
-        ? expireDate.format('MMM D')
-        : expireDate.format('MMM D, YYYY');
-
-  } else {
-
-    return expireYear === currentYear
-        ? expireDate.format('M月D日')
-        : expireDate.format('YYYY年M月D日');
-
-  }
+  return expireDate.year() === currentYear
+      ? expireDate.format('D MMM')
+      : expireDate.format('D MMM YYYY');
 }
 
 function refresh() {
@@ -271,9 +244,9 @@ async function copyCode(code) {
       plain: true,
     })
   } catch (err) {
-    console.error('复制失败:', err);
+    console.error(`${t('copyFailMsg')}:`, err);
     ElMessage({
-      message: '复制失败',
+      message: t('copyFailMsg'),
       type: 'error',
       plain: true,
     })

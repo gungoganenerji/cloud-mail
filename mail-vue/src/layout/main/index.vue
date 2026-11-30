@@ -147,7 +147,7 @@ const handleResize = () => {
 .main-box-show {
   display: grid;
   grid-template-columns: 260px  1fr;
-  height: calc(100% - 60px);
+  height: calc(100% - var(--app-header-height));
   @media (max-width: 767px) {
     grid-template-columns: 1fr;
   }
@@ -156,12 +156,15 @@ const handleResize = () => {
 .main-box-hide {
   display: grid;
   grid-template-columns: 1fr;
-  height: calc(100% - 60px);
+  height: calc(100% - var(--app-header-height));
 }
 
 
 .main-view {
-  background: var(--el-bg-color);
+  background: var(--app-surface);
+  border-radius: var(--app-radius-panel) var(--app-radius-panel) 0 0;
+  overflow: hidden;
+  min-width: 0;
 }
 
 

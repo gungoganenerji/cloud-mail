@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="theme-options" role="radiogroup" :aria-label="t('themeStyle')">
     <label
       v-for="option in themeOptions"
@@ -45,7 +45,7 @@ function changeDark(nextIsDark) {
   const isMobile = !window.matchMedia("(pointer: fine) and (hover: hover)").matches
   document.getElementById('theme-color-meta')?.setAttribute(
     'content',
-    nextIsDark ? (isMobile ? '#141414' : '#000000') : (isMobile ? '#191A23' : '#F1F1F1')
+    nextIsDark ? (isMobile ? '#1F1F1F' : '#131314') : (isMobile ? '#FFFFFF' : '#F6F8FC')
   )
   uiStore.dark = nextIsDark
 }
@@ -86,15 +86,15 @@ function changeDark(nextIsDark) {
   display: flex;
   aspect-ratio: 1.6;
   overflow: hidden;
-  border: 1px solid #dfe1e5;
+  border: 1px solid var(--app-line);
   border-radius: 4px;
-  background: #ffffff;
+  background: var(--app-surface);
 
   i {
     display: block;
     height: 6px;
     border-radius: 2px;
-    background: #e2e4e8;
+    background: var(--app-line);
   }
 
   .preview-sidebar {
@@ -103,10 +103,10 @@ function changeDark(nextIsDark) {
     gap: 8px;
     width: 28%;
     padding: 12px 6px;
-    background: #f0f1f3;
+    background: var(--app-shell);
 
     i:first-child {
-      background: #91caff;
+      background: var(--el-color-primary-light-7);
     }
   }
 
@@ -134,7 +134,7 @@ function changeDark(nextIsDark) {
       background: #303236;
 
       i:first-child {
-        background: #409eff;
+        background: #8ab4f8;
       }
     }
   }

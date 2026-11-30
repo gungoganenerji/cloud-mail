@@ -3,15 +3,13 @@
     <div class="write-box">
       <div class="title">
         <div class="title-left">
-          <span class="title-text">
-            <Icon icon="hugeicons:quill-write-01" width="28" height="28"/>
-          </span>
-          <span class="sender">{{ $t('sender') }}:</span>
-          <span class="sender-name">{{ form.name }}</span>
-          <span class="send-email"><{{ form.sendEmail }}></span>
+          <span class="title-main">{{ $t('compose') }}</span>
         </div>
-        <div @click="close" style="cursor: pointer;">
-          <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
+        <div class="title-actions">
+          <span class="from-chip" :title="form.sendEmail">{{ form.sendEmail }}</span>
+          <button type="button" class="close-btn" :aria-label="$t('cancel')" @click="close">
+            <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
+          </button>
         </div>
       </div>
       <div class="container">
@@ -647,11 +645,7 @@ function openReply(email) {
   email.subject = email.subject || ''
 
   form.receiveEmail.push(email.sendEmail)
-  form.subject = (
-      email.subject.startsWith('Re:') ||
-      email.subject.startsWith('Re：') ||
-      email.subject.startsWith('回复：') ||
-      email.subject.startsWith('回复:')) ? email.subject : 'Re: ' + email.subject
+  form.subject = /^(Yanıt|Re):/i.test(email.subject) ? email.subject : 'Yanıt: ' + email.subject
   form.sendType = 'reply'
   form.emailId = email.emailId
 
@@ -812,65 +806,89 @@ function close() {
   width: 100%;
   height: 100%;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-end;
+  justify-content: flex-end;
+  pointer-events: none;
 
   .write-box {
-    background: var(--el-bg-color);
-    width: min(1367px, calc(100% - 80px));
-    box-shadow: var(--el-box-shadow-light);
-    border: 1px solid var(--el-border-color-light);
-    transition: var(--el-transition-duration);
-    padding: 15px;
-    border-radius: 8px;
+    pointer-events: auto;
+    background: var(--app-surface);
+    width: min(600px, calc(100% - 80px));
+    box-shadow: var(--app-shadow-2);
+    border: 0;
+    padding: 0;
+    border-radius: 16px 16px 0 0;
     display: grid;
     grid-template-rows: auto 1fr;
     overflow: hidden;
+    margin-right: 24px;
     @media (max-width: 1024px) {
       width: 100%;
       height: 100%;
       border-radius: 0;
       border: 0;
-      padding-top: 10px;
+      margin-right: 0;
     }
 
     @media (min-width: 1025px) {
-      height: min(800px, calc(100vh - 60px));
+      height: min(680px, calc(100vh - 96px));
     }
 
     .title {
       display: flex;
+      align-items: center;
       justify-content: space-between;
+      gap: 12px;
+      padding: 10px 8px 10px 20px;
+      background: var(--app-surface-alt);
+      border-radius: 16px 16px 0 0;
+      @media (max-width: 1024px) {
+        border-radius: 0;
+      }
+
       .title-left {
-        align-items: center;
-        display: grid;
-        grid-template-columns: auto auto auto 1fr;
-      }
-
-      .title-text {
-      }
-
-      .sender {
-        margin-left: 8px;
-      }
-
-      .sender-name {
-        margin-left: 8px;
-        font-weight: bold;
-      }
-
-      .send-email {
-        color: #999896;
-        margin-left: 5px;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        overflow: hidden;
-      }
-
-
-      div {
         display: flex;
         align-items: center;
+        min-width: 0;
+      }
+
+      .title-main {
+        font-size: 15px;
+        font-weight: 500;
+        color: var(--app-text);
+      }
+
+      .title-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .from-chip {
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--app-text-muted);
+        font-size: 12px;
+      }
+
+      .close-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--app-icon);
+        cursor: pointer;
+      }
+
+      .close-btn:hover {
+        background: var(--app-nav-hover);
       }
     }
 
@@ -879,6 +897,10 @@ function close() {
       display: grid;
       grid-template-rows: auto auto 1fr auto;
       gap: 5px;
+      padding: 0 20px 14px;
+      @media (max-width: 1024px) {
+        padding: 0 14px 12px;
+      }
 
       .address-fields {
         display: grid;
@@ -942,14 +964,38 @@ function close() {
       .button-item {
         display: grid;
         grid-template-columns: auto auto 1fr auto;
+        align-items: center;
+        padding-top: 10px;
 
         .att-add {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          color: var(--app-icon);
           cursor: pointer;
         }
 
+        .att-add:hover {
+          background: var(--app-nav-hover);
+        }
+
         .att-clear {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          color: var(--app-icon);
           cursor: pointer;
-          margin-left: 10px;
+          margin-left: 2px;
+        }
+
+        .att-clear:hover {
+          background: var(--app-nav-hover);
         }
 
         .att-list {
@@ -966,13 +1012,13 @@ function close() {
 
           .att-item {
             display: grid;
-            grid-template-columns: auto 1fr auto auto;
+            grid-template-columns: auto minmax(0, 1fr) auto auto;
             gap: 5px;
             height: 32px;
             font-size: 14px;
-            padding: 4px 5px;
-            background: var(--light-ill);
-            border-radius: 4px;
+            padding: 4px 8px;
+            background: var(--base-fill);
+            border-radius: 8px;
             .att-filename {
               white-space: nowrap;
               text-overflow: ellipsis;

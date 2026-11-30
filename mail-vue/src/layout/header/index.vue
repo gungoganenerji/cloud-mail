@@ -110,7 +110,6 @@ import {computed, onBeforeUnmount, onMounted, ref} from "vue";
 import {useSettingStore} from "@/store/setting.js";
 import {hasPerm} from "@/perm/perm.js"
 import {useI18n} from "vue-i18n";
-import {setExtend} from "@/utils/day.js"
 import emailSearch from '@/components/email-search/index.vue'
 import allEmailSearch from '@/components/all-email-search/index.vue'
 import {useEmailStore} from '@/store/email.js'
@@ -236,11 +235,6 @@ async function copyEmail(email) {
       plain: true,
     })
   }
-}
-
-function changeLang(lang) {
-  setExtend(lang === 'en' ? 'en' : 'zh-cn')
-  settingStore.lang = lang
 }
 
 function openSend() {
@@ -408,19 +402,21 @@ onBeforeUnmount(() => {
 
 
 .header {
-  text-align: right;
+  text-align: left;
   font-size: 12px;
-  display: grid;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   height: 100%;
-  gap: 10px;
-  grid-template-columns: auto 1fr;
   position: relative;
+  padding: 0 4px;
 }
 
 @media (max-width: 767px) {
   .header {
     display: flex;
     align-items: center;
+    gap: 4px;
   }
 
   .header-btn {
@@ -467,31 +463,36 @@ onBeforeUnmount(() => {
   align-items: center;
   height: 100%;
   min-width: 0;
+  flex-shrink: 1;
+  gap: 4px;
 }
 
 .breadcrumb-item {
-  font-weight: bold;
-  font-size: 14px;
-  color: var(--el-text-color-primary);
+  font-weight: 500;
+  font-size: 20px;
+  color: var(--app-text);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  padding-right: 8px;
 }
 
 .toolbar {
   display: flex;
   justify-content: end;
   align-items: center;
-  gap: 15px;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
   @media (max-width: 767px) {
-    gap: 10px;
+    gap: 4px;
   }
 
   .icon-item {
     align-self: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 4px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -499,32 +500,42 @@ onBeforeUnmount(() => {
   }
 
   .icon-item:hover {
-    background: var(--base-fill);
+    background: var(--app-nav-hover);
   }
 
   .avatar {
     display: flex;
     align-items: center;
     cursor: pointer;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+
+    &:hover {
+      background: var(--app-nav-hover);
+    }
 
     .avatar-text {
       box-sizing: border-box;
-      background: var(--el-bg-color);
-      color: var(--el-text-color-primary);
+      background: var(--app-surface-alt);
+      color: var(--el-color-primary);
       height: 32px;
       width: 32px;
       display: flex;
       justify-content: center;
       align-items: center;
-      border-radius: 8px;
-      border: 1px solid var(--dark-border);
+      border-radius: 50%;
+      border: 0;
+      font-size: 14px;
+      font-weight: 500;
     }
 
     .setting-icon {
       position: relative;
       top: 0;
-      margin-right: 10px;
+      margin-right: 2px;
       bottom: 10px;
+      color: var(--app-text-muted);
     }
   }
 

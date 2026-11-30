@@ -231,7 +231,7 @@ window.onTurnstileError = (e) => {
     return
   }
   verifyErrorCount++
-  console.warn('人机验加载失败', e)
+  console.warn('Doğrulama yüklenemedi', e)
   setTimeout(() => {
     nextTick(() => {
       if (!turnstileId) {
@@ -487,7 +487,7 @@ function submit() {
             turnstileId = window.turnstile.render('.add-email-turnstile')
           } catch (e) {
             botJsError.value = true
-            console.log('人机验证js加载失败')
+            console.warn('Doğrulama betiği yüklenemedi')
             recoverTurnstile()
           }
         } else {
@@ -545,25 +545,33 @@ path[fill="#ffdda1"] {
 <style scoped lang="scss">
 .account-box {
 
-  border-right: 1px solid var(--el-border-color) !important;
-  background-color: var(--el-bg-color);
+  border-right: 1px solid var(--app-line) !important;
+  background-color: var(--app-surface);
   height: 100%;
   overflow: hidden;
 
   .head-opt {
     display: flex;
     align-items: center;
-    height: 38px;
+    height: 48px;
     box-shadow: var(--header-actions-border);
-    padding-left: 10px;
+    padding-left: 6px;
     padding-right: 10px;
+    color: var(--app-icon);
 
     .icon {
+      box-sizing: content-box;
+      padding: 7px;
+      border-radius: 50%;
       cursor: pointer;
     }
 
+    .icon:hover {
+      background: var(--app-nav-hover);
+    }
+
     .refresh {
-      margin-left: 10px;
+      margin-left: 4px;
     }
 
     .add {
@@ -577,7 +585,7 @@ path[fill="#ffdda1"] {
 
   .scrollbar {
     width: 100%;
-    height: calc(100% - 38px);
+    height: calc(100% - 48px);
     overflow: auto;
     @media (max-width: 767px) {
       height: calc(100% - 98px);
@@ -605,28 +613,47 @@ path[fill="#ffdda1"] {
   }
 
   .item {
-    background-color: var(--el-bg-color);
-    border-radius: 8px;
-    padding: 10px;
-    margin-bottom: 11px;
-    margin-left: 10px;
-    margin-right: 10px;
+    background-color: transparent;
+    border-radius: 0 999px 999px 0;
+    padding: 10px 16px;
+    margin-bottom: 2px;
+    margin-left: 0;
+    margin-right: 8px;
     cursor: pointer;
+    border: 0;
+    box-shadow: none;
+
+    &.el-card {
+      border: 0;
+      --el-card-border-color: transparent;
+      background-color: transparent;
+      box-shadow: none;
+      --el-card-padding: 0;
+    }
+
+    &.item-choose {
+      background-color: var(--app-selected);
+    }
+
+    &:hover {
+      background: var(--app-nav-hover);
+    }
 
     .account {
       font-weight: 400;
       font-size: 15px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
+      color: var(--app-text);
     }
 
     .opt {
       display: flex;
       justify-content: space-between;
       font-size: 12px;
-      color: #888;
+      color: var(--app-text-muted);
 
       .settings {
         display: flex;
@@ -650,7 +677,12 @@ path[fill="#ffdda1"] {
   }
 
   .item-choose {
-    background: var(--choose-account-background);
+    background: var(--app-selected);
+    color: var(--app-selected-text);
+  }
+
+  .item-choose .account {
+    color: var(--app-selected-text);
   }
 }
 

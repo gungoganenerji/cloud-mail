@@ -15,11 +15,10 @@ const HOST_CSS = `
     all: initial;
     width: 100%;
     height: 100%;
-    font-family: Inter, 'Helvetica Neue', Helvetica, 'PingFang SC',
-                'Hiragino Sans GB', 'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
+    font-family: "Google Sans", Roboto, 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
     font-size: 14px;
     line-height: 1.5;
-    color: #13181D;
+    color: var(--app-text, #13181D);
     word-break: break-word;
   }
 
@@ -38,7 +37,7 @@ const HOST_CSS = `
   }
 
   .shadow-content {
-    background: #FFFFFF;
+    background: var(--app-surface, #FFFFFF);
     width: fit-content;
     height: fit-content;
     min-width: 100%;
@@ -124,7 +123,7 @@ watch(() => props.html, () => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: Inter, "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
+  font-family: "Google Sans", Roboto, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 
 .content-html {

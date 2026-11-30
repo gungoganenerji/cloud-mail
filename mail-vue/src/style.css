@@ -1,3 +1,5 @@
+/* Hallmark v2.0.0 · genre modern-minimal · shape: app screen · the mail client shell: sidebar, list, reader, composer · theme: Gmail-quiet (custom system, light + dark) · signature: the mail list itself, read state carried by row weight, not by chrome · palette: Google grey surfaces, one #0b57d0 signal · type: Google Sans / Roboto, one family · tokens: see tokens.css (:root and .dark) */
+/* critique: the reader keeps a paper-white body inside a grey shell, the composer is a bottom-right sheet, and the sidebar is a pill column — three quiet decisions, no decoration competing with the mail. */
 * {
     margin: 0;
     padding: 0;
@@ -19,7 +21,7 @@ html, body {
 
 :deep(.el-input__inner:focus) {
     background-color: transparent !important;
-    border-color: #dcdfe6 !important;
+    border-color: var(--app-line) !important;
 }
 
 .el-table thead th {
@@ -27,14 +29,15 @@ html, body {
 }
 
 body {
-    font-family: Inter, "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
+    font-family: var(--app-font);
     line-height: 1.5;
     color: var(--el-text-color-primary);
     font-size: 14px;
+    -webkit-font-smoothing: antialiased;
 }
 
 html, body {
-    background: var(--el-bg-color);
+    background: var(--app-shell);
 }
 
 ul, ol {
@@ -105,70 +108,144 @@ button, input, select, textarea {
     max-height: 220px !important;
 }
 
-:root {
-    --el-color-primary: #1890ff;
-    --el-color-primary-dark-2: #1064c0;
-    --el-color-primary-light-3: #4dabff;
-    --el-color-primary-light-5: #69c0ff;
-    --el-color-primary-light-7: #91d5ff;
-    --el-color-primary-light-9: #e6f7ff;
+/* ============================================================
+   Gmail benzeri ortak yüzeyler
+   ============================================================ */
 
-    --extra-light-fill: #FAFCFF;
-    --settings-page-background: #fafbfc;
-    --light-ill: #F5F7FA;
-    --light-border: #E4E7ED;
-    --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
-    --aside-backgound: #191A23;
-    --aside-menu-active-background: #27282D;
-    --loadding-background: rgba(255, 255, 255, 0.8);
-    --dark-border: #CDD0D6;
-    --base-fill: #F0F2F5;
-    --regular-text-color: #585d69;
-    --light-border-color: #e7e9ec;
-    --aside-right-border: 3px 0 5px rgba(0, 21, 41, .35);
-    --choose-account-background: var(--el-color-primary-light-8);
-    --el-text-color-regular: var(--el-text-color-primary);
-    --email-scroll-content-color: rgba(25, 41, 59, 0.4);
-    --search-hit-background: #ffe58f;
-    --email-hover-background: #F2F6FC;
-    --email-right-click-background: #FDF6EC;
-    --login-border: none;
-    --form-desc-color: #71717a;
-    --login-switch-color: #006be6;
-    --scrollbar-track-color: #A8ABB2;
-    --base-border-color: #DCDFE6;
-    --secondary-text-color: #909399;
-    --message-block-color: rgba(0, 0, 0, 0);
-    --loading-hide-transition: all 200ms;
+:focus-visible {
+    outline: 2px solid var(--app-focus);
+    outline-offset: 2px;
+    border-radius: 4px;
 }
 
-.dark {
-    --extra-light-fill: #191919;
-    --settings-page-background: var(--extra-light-fill);
-    --light-ill: #262727;
-    --light-border: #414243;
-    --aside-backgound: #141414;
-    --aside-menu-active-background: rgba(255, 255, 255, 0.08);
-    --header-actions-border: inset 0 -1px 0 0 var(--el-border-color-lighter);
-    --loadding-background: rgba(0, 0, 0, 0.3);
-    --dark-border: #636466;
-    --base-fill: #303030;
-    --regular-text-color: #bfbdbc;
-    --light-border-color: #414243;
-    --aside-right-border: 3px 0 5px #0A0A0A;
-    --choose-account-background: #39393A;
-    --email-scroll-content-color: rgba(255, 255, 255, 0.3);
-    --search-hit-background: #8a6a12;
-    --email-hover-background: #1D1E1F;
-    --email-right-click-background: var(--email-hover-background);
-    --login-border: none;
-    --form-desc-color: #8D9095;
-    --login-switch-color: rgb(102, 177, 255);
-    --scrollbar-track-color: #8D9095;
-    --base-border-color: #4C4D4F;
-    --secondary-text-color: #A3A6AD;
-    --message-block-color: rgba(30, 30, 30, 0.2);
-    --el-border-color: #414243 !important;
+::selection {
+    background: var(--app-selected);
+    color: var(--app-selected-text);
+}
+
+.el-button {
+    border-radius: var(--app-radius-pill);
+    font-weight: 500;
+    letter-spacing: .1px;
+}
+
+.el-button--default {
+    border-color: var(--app-line);
+    color: var(--app-text);
+    background: transparent;
+}
+
+.el-button--default:hover,
+.el-button--default:focus-visible {
+    background: var(--base-fill);
+    border-color: var(--app-line);
+    color: var(--app-text);
+}
+
+.el-button--primary {
+    --el-button-bg-color: var(--el-color-primary);
+    --el-button-border-color: var(--el-color-primary);
+    --el-button-hover-bg-color: var(--el-color-primary-dark-2);
+    --el-button-hover-border-color: var(--el-color-primary-dark-2);
+    --el-button-active-bg-color: var(--el-color-primary-dark-2);
+    --el-button-active-border-color: var(--el-color-primary-dark-2);
+}
+
+.el-button:active {
+    transform: scale(0.98);
+}
+
+.el-input__wrapper,
+.el-textarea__inner {
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--app-line);
+}
+
+.el-input__wrapper:hover {
+    box-shadow: inset 0 0 0 1px var(--el-text-color-secondary);
+}
+
+.el-input__wrapper.is-focus {
+    box-shadow: inset 0 0 0 2px var(--el-color-primary) !important;
+}
+
+.el-dialog,
+.el-message-box,
+.el-card {
+    border-radius: var(--app-radius-panel);
+    box-shadow: var(--app-shadow-2);
+}
+
+.el-dialog__title,
+.el-message-box__title {
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--app-text);
+}
+
+.el-popper.is-light,
+.el-dropdown__popper,
+.el-select__popper {
+    border-radius: 8px;
+    border-color: var(--app-line);
+    box-shadow: var(--app-shadow-2);
+}
+
+.el-dropdown-menu__item {
+    border-radius: 4px;
+    margin: 0 4px;
+    color: var(--app-text);
+}
+
+.el-dropdown-menu__item:not(.is-disabled):hover {
+    background: var(--app-surface-hover);
+    color: var(--app-text);
+}
+
+.el-dropdown-menu__item:not(.is-disabled):active {
+    background: var(--app-selected);
+    color: var(--app-selected-text);
+}
+
+.el-table {
+    --el-table-border-color: var(--app-line);
+    --el-table-header-bg-color: transparent;
+    --el-table-row-hover-bg-color: var(--app-surface-hover);
+    color: var(--app-text);
+}
+
+.el-table th.el-table__cell {
+    background: transparent;
+    color: var(--app-text-muted);
+    font-weight: 500;
+    font-size: 12px;
+}
+
+.el-tag {
+    border-radius: var(--app-radius-pill);
+}
+
+.el-checkbox__inner {
+    border-radius: 2px;
+}
+
+.el-scrollbar__thumb {
+    background: var(--scrollbar-track-color);
+    opacity: .5;
+}
+
+.el-scrollbar__thumb:hover {
+    opacity: .8;
+}
+
+.el-notification {
+    border-radius: 12px;
+    box-shadow: var(--app-shadow-2);
+}
+
+.el-loading-mask {
+    background: var(--loadding-background);
 }
 
 .el-input {

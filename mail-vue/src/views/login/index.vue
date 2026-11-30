@@ -1,14 +1,16 @@
-<template>
+﻿<template>
   <div id="login-box" :style=" background ? 'background: var(--el-bg-color)' : ''">
     <div class="oauth-loading" :class="oauthLoading ? 'loading-show' : 'loading-hide'">
       <loading/>
     </div>
-    <div id="background-wrap" v-if="!settingStore.settings.background">
-      <div class="x1 cloud"></div>
-      <div class="x2 cloud"></div>
-      <div class="x3 cloud"></div>
-      <div class="x4 cloud"></div>
-      <div class="x5 cloud"></div>
+    <div v-if="!settingStore.settings.background" class="brand-wrap">
+      <div class="brand-mark">
+        <img :src="logoUrl" alt="" class="brand-logo"/>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">{{ settingStore.settings.title || 'Cloud Mail' }}</div>
+        <div class="brand-sub">Tüm e-postalarınız tek yerde, sade ve hızlı.</div>
+      </div>
     </div>
     <div v-else :style="background"></div>
     <div class="form-wrapper">
@@ -115,7 +117,7 @@
         </template>
       </div>
     </div>
-    <el-dialog class="bind-dialog" v-model="showBindForm"  title="注册邮箱" >
+    <el-dialog class="bind-dialog" v-model="showBindForm" :title="$t('bindEmailTitle')" >
       <div class="bind-container">
         <el-input :class="!hideLoginDomain ? 'email-input' : ''" v-model="bindForm.email" type="text" :placeholder="$t('emailAccount')" autocomplete="off" @keyup.enter="bind">
           <template #append v-if="!hideLoginDomain">
@@ -145,12 +147,12 @@
         <el-input v-if="settingStore.settings.regKey === 2" v-model="bindForm.code"
                   :placeholder="$t('regKeyOptional')" type="text" autocomplete="off" @keyup.enter="bind"/>
         <el-button class="btn" type="primary" @click="bind" :loading="bindLoading"
-        >绑定
+        >{{ $t('bindBtn') }}
         </el-button>
       </div>
     </el-dialog>
     <a v-show="settingStore.settings.projectLink" class="github" href="https://github.com/maillab/cloud-mail">
-      <Icon icon="mingcute:github-line" color="#1890ff" width="20" height="20" />
+      <Icon icon="mingcute:github-line" color="currentColor" width="20" height="20" />
     </a>
   </div>
 </template>
@@ -177,6 +179,7 @@ import {reloadTurnstileScript} from "@/utils/turnstile-script.js";
 import loading from "@/components/loading/index.vue";
 
 const {t} = useI18n();
+const logoUrl = `${import.meta.env.BASE_URL}mail.png`
 const accountStore = useAccountStore();
 const userStore = useUserStore();
 const uiStore = useUiStore();
@@ -311,11 +314,6 @@ function needsTurnstile(mode, open) {
   return true
 }
 
-const loginOpacity = computed(() => {
-  const opacity = settingStore.settings.loginOpacity
-  return uiStore.dark ? `rgba(0, 0, 0, ${opacity})` : `rgba(255, 255, 255, ${opacity})`
-})
-
 const hideLoginDomain = computed(() => settingStore.settings.loginDomain === 1)
 
 const background = computed(() => {
@@ -379,7 +377,7 @@ async function oauthGetUser() {
       showBindForm.value = true
       oauthLoading.value = false
       ElMessage({
-        message: '请注册绑定一个邮箱',
+        message: t('bindEmailMsg'),
         type: 'warning',
         duration: 4000,
         plain: true,
@@ -658,88 +656,86 @@ function submitRegister() {
 <style lang="scss" scoped>
 
 .form-wrapper {
-  position: fixed;
-  right: 0;
-  height: 100%;
+  position: relative;
   z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
-  @media (max-width: 767px) {
-    width: 100%;
-  }
+  height: 100%;
+  width: 100%;
+  padding: 24px;
+  box-sizing: border-box;
 }
 
 .container {
-  background: v-bind(loginOpacity);
-  padding-left: 40px;
-  padding-right: 40px;
+  background: var(--app-surface);
+  padding: 40px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  width: 450px;
-  height: 100%;
-  border-left: 1px solid var(--login-border);
-  box-shadow: var(--el-box-shadow-light);
-  @media (max-width: 1024px) {
-    padding: 20px 18px;
-    width: 384px;
-    margin-left: 18px;
-  }
+  width: 420px;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--app-line);
+  border-radius: 24px;
+  box-shadow: var(--app-shadow-1);
   @media (max-width: 767px) {
-    border: 1px solid var(--login-border);
-    padding: 20px 18px;
-    border-radius: 6px;
-    height: fit-content;
+    padding: 28px 22px;
+    border-radius: 20px;
     width: 100%;
-    margin-right: 18px;
-    margin-left: 18px;
   }
 
   .btn {
-    height: 36px;
+    height: 44px;
     width: 100%;
-    border-radius: 6px;
+    border-radius: var(--app-radius-pill);
+    font-weight: 500;
   }
 
   .form-desc {
-    margin-top: 5px;
-    margin-bottom: 18px;
+    margin-top: 8px;
+    margin-bottom: 24px;
     color: var(--form-desc-color);
+    font-size: 14px;
+    line-height: 1.5;
   }
 
   .form-title {
-    font-weight: bold;
-    font-size: 22px !important;
+    font-weight: 500;
+    font-size: 26px !important;
+    letter-spacing: -0.3px;
+    color: var(--app-text);
   }
 
   .switch {
-    margin-top: 20px;
+    margin-top: 24px;
     text-align: center;
+    color: var(--app-text-muted);
 
     span {
       color: var(--login-switch-color);
+      font-weight: 500;
       cursor: pointer;
     }
   }
 
   :deep(.el-input__wrapper) {
     border-radius: 6px;
-    background: var(--el-bg-color);
+    background: var(--app-surface);
   }
 
   .email-input :deep(.el-input__wrapper) {
     border-radius: 6px 0 0 6px;
-    background: var(--el-bg-color);
+    background: var(--app-surface);
   }
 
   .el-input {
-    height: 38px;
+    height: 46px;
     width: 100%;
-    margin-bottom: 18px;
+    margin-bottom: 16px;
 
     :deep(.el-input__inner) {
-      height: 36px;
+      height: 44px;
     }
   }
 }
@@ -851,88 +847,74 @@ function submitRegister() {
 
 #login-box {
   position: relative;
-  background: linear-gradient(to bottom, #2980b9, #6dd5fa, #fff);
+  background: var(--app-shell);
   font: 100% Arial, sans-serif;
   height: 100%;
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
   display: grid;
   grid-template-columns: 1fr;
+  place-items: center;
 }
 
-
-#background-wrap {
-  height: 100%;
-  z-index: 0;
-}
-
-@keyframes animateCloud {
-  0% {
-    margin-left: -500px;
-  }
-
-  100% {
-    margin-left: 100%;
-  }
-}
-
-.x1 {
-  animation: animateCloud 30s linear infinite;
-  transform: scale(0.65);
-}
-
-.x2 {
-  animation: animateCloud 15s linear infinite;
-  transform: scale(0.3);
-}
-
-.x3 {
-  animation: animateCloud 25s linear infinite;
-  transform: scale(0.5);
-}
-
-.x4 {
-  animation: animateCloud 13s linear infinite;
-  transform: scale(0.4);
-}
-
-.x5 {
-  animation: animateCloud 20s linear infinite;
-  transform: scale(0.55);
-}
-
-.cloud {
-  background: linear-gradient(to bottom, #fff 5%, #f1f1f1 100%);
-  border-radius: 100px;
-  box-shadow: 0 8px 5px rgba(0, 0, 0, 0.1);
-  height: 120px;
-  width: 350px;
-  position: relative;
-}
-
-.cloud:after,
-.cloud:before {
-  content: "";
+.brand-wrap {
   position: absolute;
-  background: #fff;
-  z-index: -1;
+  top: 32px;
+  left: 40px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  z-index: 1;
+  @media (max-width: 767px) {
+    position: static;
+    left: auto;
+    top: auto;
+    justify-content: center;
+    padding-top: 28px;
+    width: 100%;
+  }
 }
 
-.cloud:after {
-  border-radius: 100px;
-  height: 100px;
-  left: 50px;
-  top: -50px;
-  width: 100px;
+.brand-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--app-surface-alt);
 }
 
-.cloud:before {
-  border-radius: 200px;
-  height: 180px;
-  width: 180px;
-  right: 50px;
-  top: -90px;
+.brand-logo {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.brand-title {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--app-text);
+  letter-spacing: -0.2px;
+}
+
+.brand-sub {
+  font-size: 13px;
+  color: var(--app-text-muted);
+  margin-top: 2px;
+}
+
+@media (max-width: 767px) {
+  #login-box {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .brand-text {
+    display: none;
+  }
 }
 
 </style>

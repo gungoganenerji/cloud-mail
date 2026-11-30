@@ -331,12 +331,14 @@ const handleDelete = () => {
 }
 
 .header-actions {
-  padding: 9px 15px 9px;
+  padding: 6px 16px;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 4px;
   box-shadow: var(--header-actions-border);
   font-size: 18px;
+  color: var(--app-icon);
+  height: 48px;
   .star {
     display: flex;
     align-items: center;
@@ -344,30 +346,41 @@ const handleDelete = () => {
     min-width: 21px;
   }
   .icon {
+    box-sizing: content-box;
+    padding: 7px;
+    border-radius: 50%;
     cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+  .icon:hover {
+    background: var(--app-nav-hover);
   }
 }
 
 
 .scrollbar {
-  height: calc(100% - 38px);
+  height: calc(100% - 48px);
   width: 100%;
 }
 
 .container {
   font-size: 14px;
-  padding-left: 20px;
-  padding-right: 20px;
-  padding-top: 10px;
+  padding-left: 24px;
+  padding-right: 24px;
+  padding-top: 16px;
+  max-width: 1100px;
   @media (max-width: 1023px) {
     padding-left: 15px;
     padding-right: 15px;
   }
 
   .email-title {
-    font-size: 20px;
-    font-weight: bold;
-    margin-bottom: 10px;
+    font-size: 22px;
+    font-weight: 400;
+    line-height: 1.35;
+    margin-bottom: 16px;
+    color: var(--app-text);
+    overflow-wrap: break-word;
   }
 
   .htm-scrollbar {
@@ -530,8 +543,9 @@ const handleDelete = () => {
       .send-source,
       .source {
         white-space: nowrap;
-        font-weight: bold;
+        font-weight: 500;
         text-align: left;
+        color: var(--app-text-muted);
       }
     }
   }

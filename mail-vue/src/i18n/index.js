@@ -1,11 +1,13 @@
-import { createI18n } from 'vue-i18n';
-import en from './en.js'
-import zh from './zh.js'
+import {createI18n} from 'vue-i18n';
+import tr from './tr.js'
+
+// Arayüz yalnızca Türkçe: başka bir dil kaydı yüklenmez.
 const i18n = createI18n({
     legacy: false,
+    locale: 'tr',
+    fallbackLocale: 'tr',
     messages: {
-        zh,
-        en
+        tr,
     },
 });
 

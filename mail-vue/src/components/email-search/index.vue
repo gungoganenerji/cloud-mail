@@ -283,42 +283,51 @@ onBeforeUnmount(() => {
 <style lang="scss" scoped>
 .email-search {
   position: absolute;
-  left: -1;
+  left: 50%;
   top: 50%;
-  transform: translateY(-50%);
+  transform: translate(-50%, -50%);
   z-index: 10;
-  width: min(450px, calc(100% - 20px));
-  height: 36px;
+  width: min(720px, calc(100% - 340px));
+  height: 48px;
+  @media (max-width: 1200px) {
+    width: min(560px, calc(100% - 320px));
+  }
   @media (max-width: 1080px) {
-    width: min(400px, calc(100% - 20px));
+    width: min(430px, calc(100% - 300px));
   }
 }
 
 @media (min-width: 768px) {
   .email-search.account-show {
-    left: 259px;
+    left: 50%;
   }
 }
 
 .search-placeholder {
   width: 100%;
-  height: 36px;
-  border-radius: 6px;
+  height: 48px;
+  border-radius: var(--app-radius-pill);
   box-sizing: border-box;
 }
 
 .search-placeholder {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  background: var(--el-fill-color-light);
-  color: var(--el-text-color-secondary);
+  gap: 12px;
+  padding: 0 18px;
+  background: var(--app-surface-alt);
+  color: var(--app-text-muted);
   text-align: left;
   white-space: nowrap;
   cursor: text;
   position: relative;
   z-index: 0;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.search-placeholder:hover {
+  background: var(--app-surface-alt);
+  box-shadow: var(--app-shadow-1);
 }
 
 .search-placeholder-text {
@@ -392,9 +401,9 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   --el-card-bg-color: var(--el-bg-color-overlay);
   background-color: var(--el-card-bg-color) !important;
-  border-radius: 6px !important;
-  border: 1px solid var(--el-border-color) !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+  border-radius: var(--app-radius-panel) !important;
+  border: 1px solid var(--app-line) !important;
+  box-shadow: var(--app-shadow-2) !important;
   overflow: hidden;
   isolation: isolate;
 }
@@ -453,7 +462,7 @@ onBeforeUnmount(() => {
 }
 
 .search-options :deep(.el-radio-button .el-radio-button__inner) {
-  border-radius: var(--el-border-radius-base);
+  border-radius: var(--app-radius-pill);
 }
 
 .search-options :deep(.el-radio-button.is-active .el-radio-button__inner) {
