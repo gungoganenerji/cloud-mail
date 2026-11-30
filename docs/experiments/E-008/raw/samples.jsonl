@@ -1,0 +1,17 @@
+{"i":0,"name":"FLAGS isteği ek indirmez","ok":true}
+{"i":1,"name":"UID isteği ek indirmez","ok":true}
+{"i":2,"name":"INTERNALDATE isteği ek indirmez","ok":true}
+{"i":3,"name":"ENVELOPE isteği ek indirmez","ok":true}
+{"i":4,"name":"UID+FLAGS+INTERNALDATE+ENVELOPE isteği ek indirmez","ok":true}
+{"i":5,"name":"RFC822.SIZE isteği MIME kurar","ok":true}
+{"i":6,"name":"RFC822 isteği MIME kurar","ok":true}
+{"i":7,"name":"RFC822.HEADER isteği MIME kurar","ok":true}
+{"i":8,"name":"RFC822.TEXT isteği MIME kurar","ok":true}
+{"i":9,"name":"BODY[] isteği MIME kurar","ok":true}
+{"i":10,"name":"BODY.PEEK[HEADER] isteği MIME kurar","ok":true}
+{"i":11,"name":"BODY[1] isteği MIME kurar","ok":true}
+{"i":12,"name":"BODYSTRUCTURE isteği MIME kurar","ok":true}
+{"i":13,"name":"FLAGS yanıtı doğru bayrağı taşır","ok":true}
+{"i":14,"name":"ENVELOPE yanıtı konuyu taşır","ok":true}
+{"i":15,"name":"RFC822.SIZE yanıtı sayı taşır","ok":true}
+{"i":16,"name":"BODY[] yanıtı gövdeyi taşır","ok":true}

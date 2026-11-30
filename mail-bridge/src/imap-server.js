@@ -184,6 +184,11 @@ function slicePartial(buf, partialSpec) {
 	return buf.subarray(offset, offset + length);
 }
 
+/** Bu FETCH öğesi MIME gövdesi kurmayı gerektiriyor mu? (E-008) */
+function needsMime(item) {
+	return !['UID', 'FLAGS', 'INTERNALDATE', 'ENVELOPE'].includes(item.toUpperCase());
+}
+
 class ImapSession {
 	constructor(socket, config) {
 		this.socket = socket;
@@ -947,7 +952,9 @@ class ImapSession {
 			const key = isUid ? msg.emailId : seq;
 			if (!wanted.has(key)) continue;
 
-			const mime = await this.getMime(msg);
+			// MIME yalnızca gerektiğinde kurulur: FLAGS/UID/ENVELOPE sorgusu
+			// tüm ekleri R2'den indirmemeli (E-008).
+			const mime = items.some(needsMime) ? await this.getMime(msg) : null;
 			const chunks = [];
 			let markSeen = false;
 
