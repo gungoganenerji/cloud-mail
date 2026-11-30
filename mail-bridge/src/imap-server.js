@@ -1106,16 +1106,15 @@ class ImapSession {
 			}
 		}
 
+		// Worker yazımı başarısızsa OK denmez: istemci aksi hâlde maili okundu
+		// sayar, sonraki senkronda yeniden okunmamış görür (E-009). Hata
+		// handleLine'ın try/catch'ine düşer, tıpkı EXPUNGE'daki gibi.
 		if (toMarkRead.length > 0 && !this.readOnly) {
-			await this.client.markRead(toMarkRead).catch(err => {
-				console.error('[imap] STORE markRead failed:', err.message);
-			});
+			await this.client.markRead(toMarkRead);
 		}
 
 		if (toMarkUnread.length > 0 && !this.readOnly) {
-			await this.client.markUnread(toMarkUnread).catch(err => {
-				console.error('[imap] STORE markUnread failed:', err.message);
-			});
+			await this.client.markUnread(toMarkUnread);
 		}
 
 		this.send(`${tag} OK STORE completed`);

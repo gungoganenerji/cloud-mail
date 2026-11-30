@@ -1,0 +1,11 @@
+{"i":0,"name":"markRead hatası OK olarak bildirilmez","ok":true}
+{"i":1,"name":"markUnread hatası OK olarak bildirilmez","ok":true}
+{"i":2,"name":"FLAGS değişimi hatası OK olarak bildirilmez","ok":true}
+{"i":3,"name":"UID STORE hatası OK olarak bildirilmez","ok":true}
+{"i":4,"name":"deleteEmails hatası OK olarak bildirilmez","ok":true}
+{"i":5,"name":"CLOSE silme hatası OK olarak bildirilmez","ok":true}
+{"i":6,"name":"başarılı markRead OK döner","ok":true}
+{"i":7,"name":"başarılı markUnread OK döner","ok":true}
+{"i":8,"name":"başarılı EXPUNGE OK döner","ok":true}
+{"i":9,"name":"EXPUNGE yanıtı * EXPUNGE taşır","ok":true}
+{"i":10,"name":"STORE .SILENT yanıt üretmez ama OK döner","ok":true}
