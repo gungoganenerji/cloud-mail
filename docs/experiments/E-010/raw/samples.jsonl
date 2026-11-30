@@ -1,0 +1,14 @@
+{"i":0,"name":"salt-okunur: STORE +FLAGS (\\Seen) reddedilir","ok":true}
+{"i":1,"name":"salt-okunur: STORE -FLAGS (\\Seen) reddedilir","ok":true}
+{"i":2,"name":"salt-okunur: STORE FLAGS (\\Seen) reddedilir","ok":true}
+{"i":3,"name":"salt-okunur: STORE +FLAGS (\\Deleted) reddedilir","ok":true}
+{"i":4,"name":"salt-okunur: STORE +FLAGS.SILENT (\\Seen) reddedilir","ok":true}
+{"i":5,"name":"salt-okunur: UID STORE +FLAGS (\\Seen) reddedilir","ok":true}
+{"i":6,"name":"salt-okunur: yerel \\Seen değişmez","ok":true}
+{"i":7,"name":"salt-okunur: \\Deleted işaretlenmez","ok":true}
+{"i":8,"name":"salt-okunur: worker’a hiçbir yazma gitmez","ok":true}
+{"i":9,"name":"salt-okunur: EXPUNGE silmez","ok":true}
+{"i":10,"name":"normal: STORE OK döner","ok":true}
+{"i":11,"name":"normal: worker’a markRead gider","ok":true}
+{"i":12,"name":"normal: yerel \\Seen değişir","ok":true}
+{"i":13,"name":"normal: EXPUNGE siler","ok":true}

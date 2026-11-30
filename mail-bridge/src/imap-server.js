@@ -1051,6 +1051,14 @@ class ImapSession {
 	}
 
 	async handleStore(tag, argStr, isUid) {
+		// RFC 3501 §6.4.2: read-only mailbox'ta STORE hata verir. Önceden
+		// yalnızca worker çağrısı atlanıyor, yerel bayrak yine değişiyor ve
+		// OK dönüyordu — istemci okundu sanıyordu (E-010).
+		if (this.readOnly) {
+			this.send(`${tag} NO [READ-ONLY] Mailbox is read-only`);
+			return;
+		}
+
 		const args = tokenizeArgs(argStr);
 		if (args.length < 3) {
 			this.send(`${tag} BAD Invalid STORE syntax`);
@@ -1109,11 +1117,11 @@ class ImapSession {
 		// Worker yazımı başarısızsa OK denmez: istemci aksi hâlde maili okundu
 		// sayar, sonraki senkronda yeniden okunmamış görür (E-009). Hata
 		// handleLine'ın try/catch'ine düşer, tıpkı EXPUNGE'daki gibi.
-		if (toMarkRead.length > 0 && !this.readOnly) {
+		if (toMarkRead.length > 0) {
 			await this.client.markRead(toMarkRead);
 		}
 
-		if (toMarkUnread.length > 0 && !this.readOnly) {
+		if (toMarkUnread.length > 0) {
 			await this.client.markUnread(toMarkUnread);
 		}
 
