@@ -1,0 +1,377 @@
+'use strict';
+
+const { CloudMailClient } = require('./cloudmail-client');
+
+const MAX_DATA_BYTES = 20 * 1024 * 1024; // 20 MB
+
+function parseAddress(str) {
+	if (!str) return [];
+	const result = [];
+	for (const part of str.split(',')) {
+		const trimmed = part.trim();
+		if (!trimmed) continue;
+		// "Name" <email@x.com>  or  <email@x.com>  or  email@x.com
+		const m = trimmed.match(/^(?:"?([^"<>]*?)"?\s*)?<([^>]+)>$/) ||
+		          trimmed.match(/^([^@\s]+@[^\s,]+)$/);
+		if (m && m[2]) {
+			result.push({ name: (m[1] || '').trim(), address: m[2].trim() });
+		} else if (m && m[1]) {
+			result.push({ name: '', address: m[1].trim() });
+		} else if (trimmed.includes('@')) {
+			result.push({ name: '', address: trimmed });
+		}
+	}
+	return result;
+}
+
+function decodeHeaderWord(str) {
+	if (!str) return '';
+	return str.replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (_, charset, enc, text) => {
+		try {
+			if (enc.toUpperCase() === 'B') {
+				return Buffer.from(text, 'base64').toString('utf8');
+			} else {
+				return Buffer.from(text.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g,
+					(__, hex) => String.fromCharCode(parseInt(hex, 16))), 'binary').toString('utf8');
+			}
+		} catch {
+			return text;
+		}
+	});
+}
+
+function parseMimeHeaders(raw) {
+	const headers = {};
+	const lines = raw.split(/\r?\n/);
+	let current = '';
+	for (const line of lines) {
+		if (/^[ \t]/.test(line)) {
+			current += ' ' + line.trim();
+		} else {
+			if (current) {
+				const colon = current.indexOf(':');
+				if (colon > -1) {
+					const key = current.slice(0, colon).trim().toLowerCase();
+					const val = current.slice(colon + 1).trim();
+					headers[key] = val;
+				}
+			}
+			current = line;
+		}
+	}
+	if (current) {
+		const colon = current.indexOf(':');
+		if (colon > -1) {
+			const key = current.slice(0, colon).trim().toLowerCase();
+			const val = current.slice(colon + 1).trim();
+			headers[key] = val;
+		}
+	}
+	return headers;
+}
+
+function decodeTransfer(content, encoding) {
+	const enc = (encoding || '').toLowerCase().trim();
+	if (enc === 'base64') {
+		return Buffer.from(content.replace(/\s/g, ''), 'base64').toString('utf8');
+	}
+	if (enc === 'quoted-printable') {
+		return content
+			.replace(/=\r?\n/g, '')
+			.replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+	}
+	return content;
+}
+
+function parseMimePart(raw) {
+	const sepIdx = raw.search(/\r?\n\r?\n/);
+	if (sepIdx === -1) return { headers: {}, body: '' };
+	const headerRaw = raw.slice(0, sepIdx);
+	const body = raw.slice(sepIdx).replace(/^\r?\n\r?\n/, '');
+	return { headers: parseMimeHeaders(headerRaw), body };
+}
+
+function extractTextHtml(raw) {
+	let textBody = '';
+	let htmlBody = '';
+
+	function walk(raw) {
+		const { headers, body } = parseMimePart(raw);
+		const ct = headers['content-type'] || 'text/plain';
+		const enc = headers['content-transfer-encoding'] || '';
+
+		if (ct.startsWith('multipart/')) {
+			const boundaryM = ct.match(/boundary="?([^";]+)"?/i);
+			if (!boundaryM) return;
+			const boundary = '--' + boundaryM[1];
+			const parts = body.split(new RegExp(boundary + '(?:--)?'));
+			for (const part of parts) {
+				const trimmed = part.replace(/^\r?\n/, '');
+				if (trimmed && trimmed !== '--' && trimmed.trim() !== '--') {
+					walk(trimmed);
+				}
+			}
+		} else if (ct.startsWith('text/plain') && !textBody) {
+			textBody = decodeTransfer(body, enc);
+		} else if (ct.startsWith('text/html') && !htmlBody) {
+			htmlBody = decodeTransfer(body, enc);
+		}
+	}
+
+	walk(raw);
+	return { textBody, htmlBody };
+}
+
+class SmtpSession {
+	constructor(socket, config) {
+		this.socket = socket;
+		this.config = config;
+		this.state = 'GREETING';
+		this.authStep = null;
+		this.authUser = null;
+		this.mailFrom = '';
+		this.rcptTo = [];
+		this.dataMode = false;
+		this.dataBuffer = '';
+		this.dataBytes = 0;
+		this.rawHeaders = {};
+		this.lineBuffer = '';
+		this.client = new CloudMailClient(config.cloudMailUrl, {
+			maxSyncEmails: config.maxSyncEmails,
+		});
+	}
+
+	start() {
+		this.send(`220 ${this.config.smtpDomain || 'smtp.bridge'} ESMTP cloud-mail-bridge`);
+
+		this.socket.setEncoding('utf8');
+		this.socket.on('data', (chunk) => {
+			this.lineBuffer += chunk;
+			this.processBuffer();
+		});
+
+		this.socket.on('error', (err) => {
+			if (err.code !== 'ECONNRESET') {
+				console.error('[smtp] Socket error:', err.message);
+			}
+		});
+	}
+
+	send(line) {
+		if (!this.socket.destroyed) {
+			this.socket.write(line + '\r\n');
+		}
+	}
+
+	processBuffer() {
+		if (this.dataMode) {
+			this.dataBuffer += this.lineBuffer;
+			this.lineBuffer = '';
+			this.dataBytes = Buffer.byteLength(this.dataBuffer, 'utf8');
+
+			if (this.dataBytes > MAX_DATA_BYTES) {
+				this.send('552 Message too large');
+				this.resetEnvelope();
+				return;
+			}
+
+			// Check for end-of-data: \r\n.\r\n
+			const endIdx = this.dataBuffer.indexOf('\r\n.\r\n');
+			if (endIdx !== -1) {
+				const rawEmail = this.dataBuffer.slice(0, endIdx);
+				this.dataBuffer = '';
+				this.dataMode = false;
+				this.handleData(rawEmail).catch(err => {
+					console.error('[smtp] handleData error:', err.message);
+					this.send('451 Temporary failure, please try again');
+				});
+			}
+			return;
+		}
+
+		let nlIdx;
+		while ((nlIdx = this.lineBuffer.indexOf('\n')) !== -1) {
+			const line = this.lineBuffer.slice(0, nlIdx).replace(/\r$/, '');
+			this.lineBuffer = this.lineBuffer.slice(nlIdx + 1);
+			this.handleLine(line.trim());
+		}
+	}
+
+	handleLine(line) {
+		const upper = line.toUpperCase();
+
+		if (this.authStep === 'LOGIN_USER') {
+			this.authUser = Buffer.from(line, 'base64').toString('utf8');
+			this.authStep = 'LOGIN_PASS';
+			this.send('334 UGFzc3dvcmQ6'); // "Password:"
+			return;
+		}
+
+		if (this.authStep === 'LOGIN_PASS') {
+			const password = Buffer.from(line, 'base64').toString('utf8');
+			this.authStep = null;
+			this.doAuth(this.authUser, password);
+			return;
+		}
+
+		if (upper.startsWith('EHLO') || upper.startsWith('HELO')) {
+			this.state = 'GREETED';
+			this.send(`250-${this.config.smtpDomain || 'smtp.bridge'} greets you`);
+			this.send('250-SIZE 20971520');
+			this.send('250-AUTH LOGIN PLAIN');
+			this.send('250-8BITMIME');
+			this.send('250 SMTPUTF8');
+			return;
+		}
+
+		if (upper.startsWith('AUTH PLAIN')) {
+			const b64 = line.slice('AUTH PLAIN'.length).trim();
+			if (b64) {
+				const decoded = Buffer.from(b64, 'base64').toString('utf8');
+				const parts = decoded.split('\0');
+				const user = parts[1] || parts[0];
+				const pass = parts[2] || '';
+				this.doAuth(user, pass);
+			} else {
+				this.authStep = 'PLAIN_WAIT';
+				this.send('334 ');
+			}
+			return;
+		}
+
+		if (this.authStep === 'PLAIN_WAIT') {
+			this.authStep = null;
+			const decoded = Buffer.from(line, 'base64').toString('utf8');
+			const parts = decoded.split('\0');
+			const user = parts[1] || parts[0];
+			const pass = parts[2] || '';
+			this.doAuth(user, pass);
+			return;
+		}
+
+		if (upper === 'AUTH LOGIN') {
+			this.authStep = 'LOGIN_USER';
+			this.send('334 VXNlcm5hbWU6'); // "Username:"
+			return;
+		}
+
+		if (upper.startsWith('MAIL FROM:')) {
+			if (!this.client.token) {
+				this.send('530 Authentication required');
+				return;
+			}
+			this.mailFrom = line.slice('MAIL FROM:'.length).trim().replace(/^<|>$/g, '');
+			this.rcptTo = [];
+			this.send('250 Ok');
+			return;
+		}
+
+		if (upper.startsWith('RCPT TO:')) {
+			const addr = line.slice('RCPT TO:'.length).trim().replace(/^<|>$/g, '');
+			this.rcptTo.push(addr);
+			this.send('250 Ok');
+			return;
+		}
+
+		if (upper === 'DATA') {
+			if (this.rcptTo.length === 0) {
+				this.send('503 Need RCPT before DATA');
+				return;
+			}
+			this.dataMode = true;
+			this.dataBuffer = '';
+			this.dataBytes = 0;
+			this.send('354 End data with <CR><LF>.<CR><LF>');
+			return;
+		}
+
+		if (upper === 'QUIT') {
+			this.send('221 Bye');
+			this.socket.end();
+			return;
+		}
+
+		if (upper === 'RSET') {
+			this.resetEnvelope();
+			this.send('250 Ok');
+			return;
+		}
+
+		if (upper === 'NOOP') {
+			this.send('250 Ok');
+			return;
+		}
+
+		this.send('502 Command not implemented');
+	}
+
+	async doAuth(username, password) {
+		try {
+			await this.client.login(username, password);
+			this.account = await this.client.resolveAccount(username);
+			this.send('235 2.7.0 Authentication successful');
+		} catch (err) {
+			this.send('535 5.7.8 Authentication credentials invalid');
+		}
+	}
+
+	async handleData(rawEmail) {
+		const { headers, body } = parseMimePart(rawEmail);
+		const { textBody, htmlBody } = extractTextHtml(rawEmail);
+
+		// Parse recipients from SMTP envelope
+		const toAddrs = this.rcptTo.map(a => ({ name: '', address: a }));
+
+		// Parse Cc from headers
+		const ccRaw = headers['cc'] || '';
+		const ccAddrs = parseAddress(decodeHeaderWord(ccRaw));
+
+		// Subject
+		const subject = decodeHeaderWord(headers['subject'] || '');
+
+		// In-Reply-To / Message-ID
+		const inReplyTo = (headers['in-reply-to'] || '').trim();
+
+		// Find accountId for the from address
+		let accountId = this.account ? this.account.accountId : null;
+		if (!accountId) {
+			this.send('451 No account found, please re-authenticate');
+			return;
+		}
+
+		const payload = {
+			accountId,
+			receiveEmail: toAddrs.map(a => a.address),
+			ccEmail: ccAddrs.map(a => a.address),
+			bccEmail: [],
+			subject,
+			text: textBody || '',
+			content: htmlBody || '',
+			inReplyTo: inReplyTo || undefined,
+			attachments: [],
+		};
+
+		try {
+			await this.client.request('/email/send', {
+				method: 'POST',
+				body: payload,
+			});
+			this.send('250 2.0.0 Message accepted for delivery');
+		} catch (err) {
+			console.error('[smtp] send error:', err.message);
+			this.send(`451 Temporary failure: ${err.message.slice(0, 60)}`);
+		}
+
+		this.resetEnvelope();
+	}
+
+	resetEnvelope() {
+		this.mailFrom = '';
+		this.rcptTo = [];
+		this.dataMode = false;
+		this.dataBuffer = '';
+		this.dataBytes = 0;
+	}
+}
+
+module.exports = { SmtpSession };

@@ -9,12 +9,16 @@ const path = require('node:path');
 const os = require('node:os');
 
 const { loadTlsCredentials } = require('../src/cert-manager');
-const { createImapServer, parseIdSet, tokenizeArgs } = require('../src/imap-server');
+const { createImapServer, parseIdSet, tokenizeArgs, ImapSession } = require('../src/imap-server');
+const { SmtpSession } = require('../src/smtp-server');
+
+// ─── Mock cloud-mail HTTP server ──────────────────────────────────────────────
 
 function createMockCloudMail() {
 	const state = {
 		markedRead: [],
 		deleted: [],
+		sentPayloads: [],
 		emails: [
 			{
 				emailId: 101,
@@ -98,6 +102,12 @@ function createMockCloudMail() {
 				return sendOk();
 			}
 
+			if (url.pathname === '/api/email/send' && req.method === 'POST') {
+				const parsed = JSON.parse(body);
+				state.sentPayloads.push(parsed);
+				return sendOk({ emailId: 999 });
+			}
+
 			res.statusCode = 404;
 			res.end(JSON.stringify({ code: 404, message: 'Not found' }));
 		});
@@ -105,6 +115,8 @@ function createMockCloudMail() {
 
 	return { server, state };
 }
+
+// ─── IMAP test client ─────────────────────────────────────────────────────────
 
 class ImapTestClient {
 	constructor(port) {
@@ -158,11 +170,94 @@ class ImapTestClient {
 		this.socket.write(`${tag} ${line}\r\n`);
 		return this.waitFor(new RegExp(`^${tag} (OK|NO|BAD) `, 'm'));
 	}
+}
 
-	close() {
-		this.socket.end();
+// ─── SMTP test client ─────────────────────────────────────────────────────────
+
+class SmtpTestClient {
+	constructor(port) {
+		this.port = port;
+		this.socket = null;
+		this.buf = '';
+		this.waiters = [];
+	}
+
+	connect() {
+		return new Promise((resolve, reject) => {
+			this.socket = tls.connect({
+				host: '127.0.0.1',
+				port: this.port,
+				servername: 'smtp.test.local',
+				rejectUnauthorized: false,
+			}, () => {});
+			this.socket.setEncoding('utf8');
+			this.socket.on('data', (chunk) => {
+				this.buf += chunk;
+				this.flushWaiters();
+			});
+			this.socket.on('error', reject);
+			this.waitFor(/^220 /).then(resolve, reject);
+		});
+	}
+
+	flushWaiters() {
+		for (let i = this.waiters.length - 1; i >= 0; i--) {
+			const w = this.waiters[i];
+			if (w.regex.test(this.buf)) {
+				this.waiters.splice(i, 1);
+				const out = this.buf;
+				this.buf = '';
+				w.resolve(out);
+			}
+		}
+	}
+
+	waitFor(regex) {
+		if (regex.test(this.buf)) {
+			const out = this.buf;
+			this.buf = '';
+			return Promise.resolve(out);
+		}
+		return new Promise(resolve => this.waiters.push({ regex, resolve }));
+	}
+
+	send(line) {
+		this.socket.write(line + '\r\n');
+	}
+
+	cmd(line, expectCode) {
+		this.send(line);
+		return this.waitFor(new RegExp(`^${expectCode} `, 'm'));
 	}
 }
+
+// ─── Shared TLS server helpers ────────────────────────────────────────────────
+
+function createDualServer(config, tlsCreds) {
+	const tls_ = require('tls');
+	const secureCtx = tls_.createSecureContext({ key: tlsCreds.key, cert: tlsCreds.cert });
+
+	const server = tls_.createServer(
+		{
+			SNICallback: (_sni, cb) => cb(null, secureCtx),
+			key: tlsCreds.key,
+			cert: tlsCreds.cert,
+			minVersion: 'TLSv1.2',
+		},
+		(socket) => {
+			const sni = (socket.servername || '').toLowerCase();
+			if (sni === 'smtp.test.local') {
+				new SmtpSession(socket, config).start();
+			} else {
+				new ImapSession(socket, config).start();
+			}
+		}
+	);
+
+	return server;
+}
+
+// ─── Tests ────────────────────────────────────────────────────────────────────
 
 test('IMAP helpers: parseIdSet and tokenizeArgs', () => {
 	const set = parseIdSet('1,3:4,5:*', [1, 2, 3, 4, 5, 6]);
@@ -188,58 +283,102 @@ test('IMAP4rev1 over TLS end-to-end flow with mock cloud-mail', async () => {
 		cloudMailUrl: `http://127.0.0.1:${apiPort}`,
 		maxSyncEmails: 100,
 		cacheTtlMs: 20000,
+		smtpDomain: 'smtp.test.local',
 	};
 
-	const imapServer = createImapServer(config, tlsCreds);
-	await new Promise(r => imapServer.listen(0, '127.0.0.1', r));
-	const imapPort = imapServer.address().port;
+	const server = createDualServer(config, tlsCreds);
+	await new Promise(r => server.listen(0, '127.0.0.1', r));
+	const serverPort = server.address().port;
 
-	const client = new ImapTestClient(imapPort);
+	// ── IMAP tests ──
+	const imapClient = new ImapTestClient(serverPort);
 	try {
-		await client.connect();
+		await imapClient.connect();
 
-		const cap = await client.cmd('A1', 'CAPABILITY');
+		const cap = await imapClient.cmd('A1', 'CAPABILITY');
 		assert.match(cap, /IMAP4rev1/);
 
-		const loginRes = await client.cmd('A2', 'LOGIN "me@mydomain.com" "secret123"');
+		const loginRes = await imapClient.cmd('A2', 'LOGIN "me@mydomain.com" "secret123"');
 		assert.match(loginRes, /^A2 OK /m);
 
-		const listRes = await client.cmd('A3', 'LIST "" "*"');
+		const listRes = await imapClient.cmd('A3', 'LIST "" "*"');
 		assert.match(listRes, /"INBOX"/);
 		assert.match(listRes, /"Sent"/);
 
-		const selectRes = await client.cmd('A4', 'SELECT INBOX');
+		const selectRes = await imapClient.cmd('A4', 'SELECT INBOX');
 		assert.match(selectRes, /\* 2 EXISTS/);
 		assert.match(selectRes, /UIDNEXT 106/);
 
-		const searchRes = await client.cmd('A5', 'UID SEARCH UNSEEN');
+		const searchRes = await imapClient.cmd('A5', 'UID SEARCH UNSEEN');
 		assert.match(searchRes, /\* SEARCH 101/);
 
-		const fetchEnv = await client.cmd('A6', 'UID FETCH 101:105 (UID FLAGS ENVELOPE)');
+		const fetchEnv = await imapClient.cmd('A6', 'UID FETCH 101:105 (UID FLAGS ENVELOPE)');
 		assert.match(fetchEnv, /UID 101/);
 		assert.match(fetchEnv, /UID 105/);
 
-		const fetchBody = await client.cmd('A7', 'UID FETCH 101 BODY[]');
+		const fetchBody = await imapClient.cmd('A7', 'UID FETCH 101 BODY[]');
 		assert.match(fetchBody, /Subject: =\?UTF-8\?B\?/);
 		assert.deepEqual(state.markedRead, [101]);
 
-		const storeDel = await client.cmd('A8', 'UID STORE 105 +FLAGS (\\Deleted)');
+		const storeDel = await imapClient.cmd('A8', 'UID STORE 105 +FLAGS (\\Deleted)');
 		assert.match(storeDel, /\\Deleted/);
 
-		const expungeRes = await client.cmd('A9', 'EXPUNGE');
+		const expungeRes = await imapClient.cmd('A9', 'EXPUNGE');
 		assert.match(expungeRes, /\* 2 EXPUNGE/);
 		assert.deepEqual(state.deleted, [105]);
 
-		const logoutRes = await client.cmd('A10', 'LOGOUT');
+		const logoutRes = await imapClient.cmd('A10', 'LOGOUT');
 		assert.match(logoutRes, /\* BYE/);
 	} catch (err) {
-		console.error('TEST ERROR:', err);
+		console.error('IMAP TEST ERROR:', err);
 		throw err;
 	} finally {
-		if (client.socket) client.socket.destroy();
-		imapServer.unref();
+		if (imapClient.socket) imapClient.socket.destroy();
+	}
+
+	// ── SMTP tests ──
+	const smtpClient = new SmtpTestClient(serverPort);
+	try {
+		await smtpClient.connect();
+
+		await smtpClient.cmd('EHLO testclient', '250');
+		await smtpClient.cmd(
+			`AUTH PLAIN ${Buffer.from('\0me@mydomain.com\0secret123').toString('base64')}`,
+			'235'
+		);
+		await smtpClient.cmd('MAIL FROM:<me@mydomain.com>', '250');
+		await smtpClient.cmd('RCPT TO:<alice@example.com>', '250');
+
+		smtpClient.send('DATA');
+		await smtpClient.waitFor(/^354 /m);
+
+		const rawEmail = [
+			'From: Me <me@mydomain.com>',
+			'To: Alice <alice@example.com>',
+			'Subject: Test Gonderilen Mail',
+			'MIME-Version: 1.0',
+			'Content-Type: text/plain; charset="UTF-8"',
+			'',
+			'Merhaba Alice, bu bir test mailidir.',
+		].join('\r\n');
+
+		smtpClient.send(rawEmail);
+		const accepted = await smtpClient.cmd('.', '250');
+		assert.match(accepted, /250/);
+
+		assert.equal(state.sentPayloads.length, 1);
+		assert.equal(state.sentPayloads[0].subject, 'Test Gonderilen Mail');
+		assert.deepEqual(state.sentPayloads[0].receiveEmail, ['alice@example.com']);
+
+		await smtpClient.cmd('QUIT', '221');
+	} catch (err) {
+		console.error('SMTP TEST ERROR:', err);
+		throw err;
+	} finally {
+		if (smtpClient.socket) smtpClient.socket.destroy();
+		server.unref();
 		apiServer.unref();
-		imapServer.close();
+		server.close();
 		apiServer.close();
 		fs.rmSync(certDir, { recursive: true, force: true });
 	}

@@ -38,6 +38,7 @@ function getConfig() {
 		port,
 		host,
 		imapDomain: (process.env.IMAP_DOMAIN || '').trim(),
+		smtpDomain: (process.env.SMTP_DOMAIN || '').trim(),
 		cfApiToken: (process.env.CF_API_TOKEN || '').trim(),
 		acmeEmail: (process.env.ACME_EMAIL || '').trim(),
 		certDir: path.resolve(__dirname, '..', process.env.CERT_DIR || './certs'),

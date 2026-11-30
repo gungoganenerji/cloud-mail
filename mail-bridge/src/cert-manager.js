@@ -49,28 +49,30 @@ async function findCloudflareZoneId(token, domain) {
  * Obtains or renews a Let's Encrypt certificate using Cloudflare DNS-01 challenge.
  * Does not require Port 80 to be open (ideal for fps.ms).
  */
-async function obtainLetsEncryptCert(config) {
+async function obtainLetsEncryptCert(config, domains) {
 	const acme = require('acme-client');
-	const { imapDomain, cfApiToken, acmeEmail, certDir } = config;
+	const { cfApiToken, acmeEmail, certDir } = config;
+	const primaryDomain = domains[0];
+	const slug = domains.join('_').replace(/[^a-z0-9_.]/gi, '_');
 
 	fs.mkdirSync(certDir, { recursive: true });
-	const certPath = path.join(certDir, 'fullchain.pem');
-	const keyPath = path.join(certDir, 'privkey.pem');
+	const certPath = path.join(certDir, `${slug}.fullchain.pem`);
+	const keyPath = path.join(certDir, `${slug}.privkey.pem`);
 	const acctKeyPath = path.join(certDir, 'account.key.pem');
 
 	if (fs.existsSync(certPath) && fs.existsSync(keyPath)) {
 		const existingCert = fs.readFileSync(certPath, 'utf8');
 		if (!isCertExpiringSoon(existingCert)) {
-			console.log(`[cert] Using valid Let's Encrypt certificate for ${imapDomain}`);
+			console.log(`[cert] Using valid Let's Encrypt certificate for ${domains.join(', ')}`);
 			return {
 				cert: existingCert,
 				key: fs.readFileSync(keyPath, 'utf8'),
 			};
 		}
-		console.log(`[cert] Certificate for ${imapDomain} is expiring soon; renewing...`);
+		console.log(`[cert] Certificate for ${domains.join(', ')} is expiring soon; renewing...`);
 	}
 
-	console.log(`[cert] Requesting Let's Encrypt certificate for ${imapDomain} via Cloudflare DNS-01...`);
+	console.log(`[cert] Requesting Let's Encrypt certificate for ${domains.join(', ')} via Cloudflare DNS-01...`);
 
 	let accountKey;
 	if (fs.existsSync(acctKeyPath)) {
@@ -86,11 +88,11 @@ async function obtainLetsEncryptCert(config) {
 	});
 
 	const [privateKey, csr] = await acme.crypto.createCsr({
-		commonName: imapDomain,
-		altNames: [imapDomain],
+		commonName: primaryDomain,
+		altNames: domains,
 	});
 
-	const zoneId = await findCloudflareZoneId(cfApiToken, imapDomain);
+	const zoneId = await findCloudflareZoneId(cfApiToken, primaryDomain);
 	const createdRecords = new Map();
 
 	const cert = await client.auto({
@@ -111,7 +113,6 @@ async function obtainLetsEncryptCert(config) {
 				},
 			});
 			createdRecords.set(challenge.token, record.id);
-			// Wait briefly for DNS propagation
 			await new Promise(r => setTimeout(r, 8000));
 		},
 		challengeRemoveFn: async (_authz, challenge) => {
@@ -231,7 +232,12 @@ async function loadTlsCredentials(config) {
 	}
 
 	if (config.imapDomain && config.cfApiToken && config.acmeEmail) {
-		return await obtainLetsEncryptCert(config);
+		// Build domain list: always include IMAP domain, add SMTP if configured
+		const domains = [config.imapDomain];
+		if (config.smtpDomain && config.smtpDomain !== config.imapDomain) {
+			domains.push(config.smtpDomain);
+		}
+		return await obtainLetsEncryptCert(config, domains);
 	}
 
 	if (config.allowSelfSigned) {
