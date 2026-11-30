@@ -11,6 +11,15 @@ function encodeHeaderWord(str) {
 	return `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`;
 }
 
+/**
+ * Message-ID / In-Reply-To gibi ham yazılan başlık değerlerinden CRLF'i atar.
+ * Bu değerler gelen mailin başlığından geliyor: gönderen seçebiliyor, o yüzden
+ * temizlenmezlerse MIME'e yeni başlık enjekte edilebilir. Ölçüm: E-007.
+ */
+function stripHeaderBreaks(str) {
+	return String(str).replace(/[\r\n]+/g, '');
+}
+
 function formatAddress(name, email) {
 	const addr = (email || 'unknown@localhost').replace(/[<> \r\n]/g, '');
 	if (!name || name === addr) return `<${addr}>`;
@@ -192,7 +201,7 @@ async function buildRawMime(email, fetchAttachment = null, baseUrl = '') {
 	const subject = encodeHeaderWord(email.subject || '(Konu Yok)');
 	const dateHeader = formatRfc2822Date(email.createTime);
 	const msgId = email.messageId
-		? (email.messageId.startsWith('<') ? email.messageId : `<${email.messageId}>`)
+		? stripHeaderBreaks(email.messageId.startsWith('<') ? email.messageId : `<${email.messageId}>`)
 		: `<cm-${email.emailId}@cloud-mail.local>`;
 
 	const baseHeaders = [
@@ -207,7 +216,8 @@ async function buildRawMime(email, fetchAttachment = null, baseUrl = '') {
 		`MIME-Version: 1.0`,
 	);
 	if (email.inReplyTo) {
-		const replyTo = email.inReplyTo.startsWith('<') ? email.inReplyTo : `<${email.inReplyTo}>`;
+		const raw = stripHeaderBreaks(email.inReplyTo);
+		const replyTo = raw.startsWith('<') ? raw : `<${raw}>`;
 		baseHeaders.push(`In-Reply-To: ${replyTo}`);
 	}
 

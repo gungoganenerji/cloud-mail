@@ -1,0 +1,10 @@
+{"i":0,"name":"messageId CRLF enjekte edemez","ok":true}
+{"i":1,"name":"inReplyTo CRLF enjekte edemez","ok":true}
+{"i":2,"name":"gönderen adı CRLF enjekte edemez","ok":true}
+{"i":3,"name":"alıcı adresi CRLF enjekte edemez","ok":true}
+{"i":4,"name":"Cc adresi CRLF enjekte edemez","ok":true}
+{"i":5,"name":"ek dosya adı CRLF enjekte edemez","ok":true}
+{"i":6,"name":"konu CRLF enjekte edemez","ok":true}
+{"i":7,"name":"temiz Message-ID bozulmadan korunur","ok":true}
+{"i":8,"name":"temiz In-Reply-To bozulmadan korunur","ok":true}
+{"i":9,"name":"In-Reply-To parantezsiz de sarılır","ok":true}
