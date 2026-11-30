@@ -1,0 +1,16 @@
+{
+  "name": "cloud-mail-bridge",
+  "version": "1.0.0",
+  "description": "Lightweight IMAP4rev1-over-TLS bridge for cloud-mail (designed for Outlook Mobile & low-RAM hosting)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/bridge.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "acme-client": "^5.4.0"
+  }
+}

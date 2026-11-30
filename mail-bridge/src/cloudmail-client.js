@@ -1,0 +1,145 @@
+'use strict';
+
+/**
+ * Lightweight HTTP client for cloud-mail REST API using native fetch.
+ */
+class CloudMailClient {
+	constructor(baseUrl, options = {}) {
+		this.baseUrl = baseUrl.replace(/\/+$/, '');
+		this.token = null;
+		this.maxSyncEmails = options.maxSyncEmails || 100;
+		this.fetchImpl = options.fetchImpl || globalThis.fetch;
+	}
+
+	async request(path, { method = 'GET', body = null, query = null } = {}) {
+		const url = new URL(this.baseUrl + '/api' + path);
+		if (query) {
+			for (const [k, v] of Object.entries(query)) {
+				if (v !== undefined && v !== null) {
+					url.searchParams.set(k, String(v));
+				}
+			}
+		}
+
+		const headers = {
+			'Accept': 'application/json',
+		};
+		if (this.token) {
+			headers['Authorization'] = this.token;
+		}
+		if (body !== null) {
+			headers['Content-Type'] = 'application/json';
+		}
+
+		const res = await this.fetchImpl(url.toString(), {
+			method,
+			headers,
+			body: body !== null ? JSON.stringify(body) : undefined,
+		});
+
+		const json = await res.json().catch(() => null);
+		if (!res.ok || !json || json.code !== 200) {
+			const msg = (json && json.message) || `HTTP ${res.status}`;
+			const err = new Error(`cloud-mail API error (${path}): ${msg}`);
+			err.status = res.status;
+			err.code = json && json.code;
+			throw err;
+		}
+
+		return json.data;
+	}
+
+	async login(email, password) {
+		const data = await this.request('/login', {
+			method: 'POST',
+			body: { email, password },
+		});
+		if (!data || !data.token) {
+			throw new Error('Login succeeded but no token returned');
+		}
+		this.token = data.token;
+		return data.token;
+	}
+
+	async listAccounts() {
+		const data = await this.request('/account/list', {
+			query: { accountId: 0, size: 30 },
+		});
+		return Array.isArray(data) ? data : [];
+	}
+
+	/**
+	 * Resolves the target accountId for the logged-in user.
+	 * Matches loginEmail if present; otherwise returns the first account.
+	 */
+	async resolveAccount(loginEmail) {
+		const accounts = await this.listAccounts();
+		if (accounts.length === 0) {
+			throw new Error('No mail accounts found for this user');
+		}
+		const normalized = (loginEmail || '').trim().toLowerCase();
+		return accounts.find(a => (a.email || '').toLowerCase() === normalized) || accounts[0];
+	}
+
+	/**
+	 * Fetches up to maxSyncEmails for a folder (type: 0 = INBOX, 1 = Sent).
+	 * Returns emails sorted ascending by emailId (required for IMAP UID ordering).
+	 */
+	async listEmails({ accountId, type = 0, allReceive = 0 }) {
+		const collected = [];
+		let cursorId = 0;
+
+		while (collected.length < this.maxSyncEmails) {
+			const pageSize = Math.min(50, this.maxSyncEmails - collected.length);
+			const data = await this.request('/email/list', {
+				query: {
+					accountId,
+					type,
+					allReceive,
+					emailId: cursorId,
+					size: pageSize,
+					timeSort: 0,
+					full: 1,
+				},
+			});
+
+			const batch = (data && Array.isArray(data.list)) ? data.list : [];
+			if (batch.length === 0) break;
+
+			collected.push(...batch);
+			cursorId = batch[batch.length - 1].emailId;
+
+			if (batch.length < pageSize) break;
+		}
+
+		// Deduplicate and sort ascending by emailId for IMAP UIDs
+		const seen = new Set();
+		const unique = [];
+		for (const item of collected) {
+			if (!seen.has(item.emailId)) {
+				seen.add(item.emailId);
+				unique.push(item);
+			}
+		}
+		unique.sort((a, b) => a.emailId - b.emailId);
+		return unique;
+	}
+
+	async markRead(emailIds) {
+		if (!emailIds || emailIds.length === 0) return;
+		await this.request('/email/read', {
+			method: 'PUT',
+			body: { emailIds: emailIds.map(Number) },
+		});
+	}
+
+	async deleteEmails(emailIds) {
+		if (!emailIds || emailIds.length === 0) return;
+		await this.request('/email/delete', {
+			method: 'DELETE',
+			query: { emailIds: emailIds.map(Number).join(',') },
+		});
+	}
+}
+
+module.exports = { CloudMailClient };

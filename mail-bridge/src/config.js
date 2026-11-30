@@ -1,0 +1,52 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * Lightweight .env loader (avoids extra npm dependencies).
+ * Existing process.env values take precedence over .env file entries.
+ */
+function loadDotEnv(envPath) {
+	if (!fs.existsSync(envPath)) return;
+	const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+	for (const rawLine of lines) {
+		const line = rawLine.trim();
+		if (!line || line.startsWith('#')) continue;
+		const eqIdx = line.indexOf('=');
+		if (eqIdx === -1) continue;
+		const key = line.slice(0, eqIdx).trim();
+		let val = line.slice(eqIdx + 1).trim();
+		if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+			val = val.slice(1, -1);
+		}
+		if (process.env[key] === undefined) {
+			process.env[key] = val;
+		}
+	}
+}
+
+loadDotEnv(path.resolve(__dirname, '..', '.env'));
+
+function getConfig() {
+	const cloudMailUrl = (process.env.CLOUD_MAIL_URL || '').replace(/\/+$/, '');
+	const port = Number(process.env.SERVER_PORT || process.env.PORT || 1993);
+	const host = process.env.HOST || '0.0.0.0';
+
+	return {
+		cloudMailUrl,
+		port,
+		host,
+		imapDomain: (process.env.IMAP_DOMAIN || '').trim(),
+		cfApiToken: (process.env.CF_API_TOKEN || '').trim(),
+		acmeEmail: (process.env.ACME_EMAIL || '').trim(),
+		certDir: path.resolve(__dirname, '..', process.env.CERT_DIR || './certs'),
+		tlsCertPath: (process.env.TLS_CERT_PATH || '').trim(),
+		tlsKeyPath: (process.env.TLS_KEY_PATH || '').trim(),
+		allowSelfSigned: process.env.ALLOW_SELF_SIGNED === 'true',
+		maxSyncEmails: Math.max(10, Math.min(500, Number(process.env.MAX_SYNC_EMAILS || 100))),
+		cacheTtlMs: Math.max(5, Number(process.env.CACHE_TTL_SECONDS || 20)) * 1000,
+	};
+}
+
+module.exports = { getConfig };

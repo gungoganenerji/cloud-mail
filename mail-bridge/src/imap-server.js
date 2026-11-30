@@ -1,0 +1,842 @@
+'use strict';
+
+const tls = require('tls');
+const { CloudMailClient } = require('./cloudmail-client');
+const {
+	buildRawMime,
+	buildEnvelope,
+	buildBodyStructure,
+	formatImapInternalDate,
+} = require('./mime-builder');
+
+const CAPABILITIES = 'IMAP4rev1 AUTH=PLAIN ID IDLE LITERAL+ UNSELECT';
+
+const MAILBOXES = [
+	{ name: 'INBOX', type: 0, attrs: '\\HasNoChildren' },
+	{ name: 'Sent', type: 1, attrs: '\\HasNoChildren \\Sent' },
+];
+
+function findMailbox(name) {
+	const clean = String(name || '').replace(/^"|"$/g, '').trim();
+	if (clean.toUpperCase() === 'INBOX') return MAILBOXES[0];
+	if (clean.toLowerCase() === 'sent' || clean.toLowerCase() === 'sent items') return MAILBOXES[1];
+	return null;
+}
+
+/**
+ * Parses an IMAP sequence/UID set like "1:5,7,10:*" against a sorted list of numbers.
+ */
+function parseIdSet(setStr, allIds) {
+	if (!setStr || allIds.length === 0) return new Set();
+	const maxVal = allIds[allIds.length - 1];
+	const result = new Set();
+
+	for (const part of setStr.split(',')) {
+		if (!part) continue;
+		const colonIdx = part.indexOf(':');
+		if (colonIdx === -1) {
+			const n = part === '*' ? maxVal : Number(part);
+			if (!Number.isNaN(n)) result.add(n);
+		} else {
+			const aRaw = part.slice(0, colonIdx);
+			const bRaw = part.slice(colonIdx + 1);
+			const a = aRaw === '*' ? maxVal : Number(aRaw);
+			const b = bRaw === '*' ? maxVal : Number(bRaw);
+			if (Number.isNaN(a) || Number.isNaN(b)) continue;
+			const lo = Math.min(a, b);
+			const hi = Math.max(a, b);
+			for (const id of allIds) {
+				if (id >= lo && id <= hi) result.add(id);
+			}
+		}
+	}
+	return result;
+}
+
+/**
+ * Tokenizes an IMAP command line (after tag & command) respecting quotes and parentheses.
+ */
+function tokenizeArgs(str) {
+	const tokens = [];
+	let i = 0;
+	const len = str.length;
+
+	while (i < len) {
+		while (i < len && str[i] === ' ') i++;
+		if (i >= len) break;
+
+		const ch = str[i];
+		if (ch === '"') {
+			i++;
+			let val = '';
+			while (i < len && str[i] !== '"') {
+				if (str[i] === '\\' && i + 1 < len) {
+					i++;
+				}
+				val += str[i++];
+			}
+			i++; // skip closing quote
+			tokens.push(val);
+		} else if (ch === '(') {
+			let depth = 0;
+			const start = i;
+			while (i < len) {
+				if (str[i] === '"') {
+					i++;
+					while (i < len && str[i] !== '"') {
+						if (str[i] === '\\') i++;
+						i++;
+					}
+				} else if (str[i] === '(') {
+					depth++;
+				} else if (str[i] === ')') {
+					depth--;
+					if (depth === 0) {
+						i++;
+						break;
+					}
+				}
+				i++;
+			}
+			tokens.push(str.slice(start, i));
+		} else {
+			let val = '';
+			while (i < len && str[i] !== ' ') {
+				val += str[i++];
+			}
+			tokens.push(val);
+		}
+	}
+	return tokens;
+}
+
+function expandFetchItems(rawItem) {
+	let str = rawItem.trim();
+	if (str.startsWith('(') && str.endsWith(')')) {
+		str = str.slice(1, -1).trim();
+	}
+
+	// Split top-level items respecting [...] and (...)
+	const items = [];
+	let i = 0;
+	while (i < str.length) {
+		while (i < str.length && str[i] === ' ') i++;
+		if (i >= str.length) break;
+
+		let start = i;
+		let bracketDepth = 0;
+		let parenDepth = 0;
+		while (i < str.length) {
+			const c = str[i];
+			if (c === '[') bracketDepth++;
+			else if (c === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+			else if (c === '(') parenDepth++;
+			else if (c === ')') parenDepth = Math.max(0, parenDepth - 1);
+			else if (c === ' ' && bracketDepth === 0 && parenDepth === 0) break;
+			i++;
+		}
+		const token = str.slice(start, i);
+		const upper = token.toUpperCase();
+		if (upper === 'ALL') {
+			items.push('FLAGS', 'INTERNALDATE', 'RFC822.SIZE', 'ENVELOPE');
+		} else if (upper === 'FAST') {
+			items.push('FLAGS', 'INTERNALDATE', 'RFC822.SIZE');
+		} else if (upper === 'FULL') {
+			items.push('FLAGS', 'INTERNALDATE', 'RFC822.SIZE', 'ENVELOPE', 'BODY');
+		} else {
+			items.push(token);
+		}
+	}
+	return items;
+}
+
+function extractHeaderFields(headerBuf, fieldNames) {
+	const wanted = new Set(fieldNames.map(f => f.toLowerCase()));
+	const lines = headerBuf.toString('utf8').split('\r\n');
+	const out = [];
+	let keep = false;
+	for (const line of lines) {
+		if (line === '') break;
+		if (/^[ \t]/.test(line)) {
+			if (keep) out.push(line);
+		} else {
+			const colon = line.indexOf(':');
+			const name = colon > -1 ? line.slice(0, colon).trim().toLowerCase() : '';
+			keep = wanted.has(name);
+			if (keep) out.push(line);
+		}
+	}
+	return Buffer.from(out.join('\r\n') + '\r\n\r\n', 'utf8');
+}
+
+function slicePartial(buf, partialSpec) {
+	if (!partialSpec) return buf;
+	const m = partialSpec.match(/^<(\d+)\.(\d+)>$/);
+	if (!m) return buf;
+	const offset = Number(m[1]);
+	const length = Number(m[2]);
+	return buf.subarray(offset, offset + length);
+}
+
+class ImapSession {
+	constructor(socket, config) {
+		this.socket = socket;
+		this.config = config;
+		this.state = 'NON_AUTH'; // NON_AUTH | AUTH | SELECTED
+		this.client = new CloudMailClient(config.cloudMailUrl, {
+			maxSyncEmails: config.maxSyncEmails,
+		});
+		this.account = null;
+		this.selectedMailbox = null;
+		this.readOnly = false;
+		this.messages = []; // sorted ascending by emailId
+		this.deletedUids = new Set();
+		this.folderCache = new Map(); // type -> { ts, messages }
+		this.mimeCache = new Map(); // emailId -> mime object (cleared on folder switch)
+		this.idleTag = null;
+		this.idleTimer = null;
+
+		// Stream parsing state for IMAP literals
+		this.buffer = Buffer.alloc(0);
+		this.pendingLine = '';
+		this.literalRemaining = 0;
+		this.literalChunks = [];
+		this.pendingAuthTag = null;
+		this.processing = Promise.resolve();
+	}
+
+	start() {
+		this.send(`* OK [CAPABILITY ${CAPABILITIES}] cloud-mail IMAP bridge ready`);
+
+		this.socket.on('data', (chunk) => {
+			this.buffer = Buffer.concat([this.buffer, chunk]);
+			this.processing = this.processing.then(() => this.consumeBuffer()).catch(err => {
+				console.error('[imap] Session error:', err.message);
+			});
+		});
+
+		this.socket.on('error', (err) => {
+			if (err.code !== 'ECONNRESET') {
+				console.error('[imap] Socket error:', err.message);
+			}
+		});
+
+		this.socket.on('close', () => {
+			if (this.idleTimer) clearInterval(this.idleTimer);
+			this.mimeCache.clear();
+			this.folderCache.clear();
+		});
+	}
+
+	send(line) {
+		if (!this.socket.destroyed) {
+			this.socket.write(line + '\r\n');
+		}
+	}
+
+	sendRaw(buf) {
+		if (!this.socket.destroyed) {
+			this.socket.write(buf);
+		}
+	}
+
+	async consumeBuffer() {
+		while (this.buffer.length > 0) {
+			if (this.literalRemaining > 0) {
+				const take = Math.min(this.literalRemaining, this.buffer.length);
+				this.literalChunks.push(this.buffer.subarray(0, take));
+				this.buffer = this.buffer.subarray(take);
+				this.literalRemaining -= take;
+
+				if (this.literalRemaining === 0) {
+					const litVal = Buffer.concat(this.literalChunks).toString('utf8');
+					this.literalChunks = [];
+					// Append as quoted string so tokenizer keeps it intact
+					const escaped = litVal.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+					this.pendingLine += `"${escaped}"`;
+				} else {
+					break;
+				}
+			}
+
+			const crlfIdx = this.buffer.indexOf('\r\n');
+			const lfIdx = this.buffer.indexOf('\n');
+			let lineEnd = -1;
+			let sepLen = 0;
+			if (crlfIdx !== -1 && (lfIdx === -1 || crlfIdx <= lfIdx)) {
+				lineEnd = crlfIdx;
+				sepLen = 2;
+			} else if (lfIdx !== -1) {
+				lineEnd = lfIdx;
+				sepLen = 1;
+			}
+
+			if (lineEnd === -1) break;
+
+			const linePart = this.buffer.subarray(0, lineEnd).toString('utf8');
+			this.buffer = this.buffer.subarray(lineEnd + sepLen);
+			const fullLine = this.pendingLine + linePart;
+
+			// Check for IMAP literal marker {N} or {N+} at end of line
+			const litMatch = fullLine.match(/\{(\d+)(\+)?\}$/);
+			if (litMatch) {
+				this.pendingLine = fullLine.slice(0, litMatch.index);
+				this.literalRemaining = Number(litMatch[1]);
+				if (!litMatch[2]) {
+					this.send('+ Ready for literal data');
+				}
+				continue;
+			}
+
+			this.pendingLine = '';
+			await this.handleLine(fullLine);
+		}
+	}
+
+	async handleLine(line) {
+		const trimmed = line.trim();
+		if (!trimmed) return;
+
+		if (this.idleTag) {
+			if (trimmed.toUpperCase() === 'DONE') {
+				if (this.idleTimer) {
+					clearInterval(this.idleTimer);
+					this.idleTimer = null;
+				}
+				const tag = this.idleTag;
+				this.idleTag = null;
+				this.send(`${tag} OK IDLE terminated`);
+			}
+			return;
+		}
+
+		if (this.pendingAuthTag) {
+			const tag = this.pendingAuthTag;
+			this.pendingAuthTag = null;
+			await this.handleAuthenticatePlain(tag, trimmed);
+			return;
+		}
+
+		const firstSpace = trimmed.indexOf(' ');
+		if (firstSpace === -1) {
+			this.send('* BAD Invalid command');
+			return;
+		}
+
+		const tag = trimmed.slice(0, firstSpace);
+		const rest = trimmed.slice(firstSpace + 1).trim();
+		const secondSpace = rest.indexOf(' ');
+		let cmd = (secondSpace === -1 ? rest : rest.slice(0, secondSpace)).toUpperCase();
+		let argStr = secondSpace === -1 ? '' : rest.slice(secondSpace + 1).trim();
+
+		// Handle UID prefix
+		let isUid = false;
+		if (cmd === 'UID' && argStr) {
+			isUid = true;
+			const sp = argStr.indexOf(' ');
+			cmd = (sp === -1 ? argStr : argStr.slice(0, sp)).toUpperCase();
+			argStr = sp === -1 ? '' : argStr.slice(sp + 1).trim();
+		}
+
+		try {
+			await this.dispatch(tag, cmd, argStr, isUid);
+		} catch (err) {
+			console.error(`[imap] Command ${cmd} failed:`, err.message);
+			this.send(`${tag} NO ${err.message}`);
+		}
+	}
+
+	async dispatch(tag, cmd, argStr, isUid) {
+		switch (cmd) {
+			case 'CAPABILITY':
+				this.send(`* CAPABILITY ${CAPABILITIES}`);
+				this.send(`${tag} OK CAPABILITY completed`);
+				return;
+
+			case 'NOOP':
+				this.send(`${tag} OK NOOP completed`);
+				return;
+
+			case 'ID':
+				this.send('* ID ("name" "cloud-mail-bridge" "version" "1.0.0")');
+				this.send(`${tag} OK ID completed`);
+				return;
+
+			case 'LOGOUT':
+				this.send('* BYE cloud-mail IMAP bridge signing off');
+				this.send(`${tag} OK LOGOUT completed`);
+				this.socket.end();
+				return;
+
+			case 'LOGIN': {
+				const args = tokenizeArgs(argStr);
+				if (args.length < 2) {
+					this.send(`${tag} BAD LOGIN requires username and password`);
+					return;
+				}
+				await this.authenticate(tag, args[0], args[1]);
+				return;
+			}
+
+			case 'AUTHENTICATE': {
+				const args = tokenizeArgs(argStr);
+				const mech = (args[0] || '').toUpperCase();
+				if (mech !== 'PLAIN') {
+					this.send(`${tag} NO Unsupported authentication mechanism`);
+					return;
+				}
+				if (args[1]) {
+					await this.handleAuthenticatePlain(tag, args[1]);
+				} else {
+					this.pendingAuthTag = tag;
+					this.send('+ ');
+				}
+				return;
+			}
+		}
+
+		if (this.state === 'NON_AUTH') {
+			this.send(`${tag} NO Authenticate first`);
+			return;
+		}
+
+		switch (cmd) {
+			case 'LIST':
+			case 'LSUB':
+				this.handleList(tag, cmd, argStr);
+				return;
+
+			case 'SELECT':
+			case 'EXAMINE':
+				await this.handleSelect(tag, argStr, cmd === 'EXAMINE');
+				return;
+
+			case 'STATUS':
+				await this.handleStatus(tag, argStr);
+				return;
+
+			case 'UNSELECT':
+				this.selectedMailbox = null;
+				this.messages = [];
+				this.mimeCache.clear();
+				this.state = 'AUTH';
+				this.send(`${tag} OK UNSELECT completed`);
+				return;
+
+			case 'IDLE':
+				this.idleTag = tag;
+				this.send('+ idling');
+				this.idleTimer = setInterval(() => {
+					this.send('* OK still here');
+				}, 60000);
+				return;
+		}
+
+		if (this.state !== 'SELECTED') {
+			this.send(`${tag} NO Select a mailbox first`);
+			return;
+		}
+
+		switch (cmd) {
+			case 'SEARCH':
+				this.handleSearch(tag, argStr, isUid);
+				return;
+
+			case 'FETCH':
+				await this.handleFetch(tag, argStr, isUid);
+				return;
+
+			case 'STORE':
+				await this.handleStore(tag, argStr, isUid);
+				return;
+
+			case 'EXPUNGE':
+				await this.handleExpunge(tag, true);
+				return;
+
+			case 'CLOSE':
+				await this.handleExpunge(tag, false);
+				this.selectedMailbox = null;
+				this.messages = [];
+				this.mimeCache.clear();
+				this.state = 'AUTH';
+				this.send(`${tag} OK CLOSE completed`);
+				return;
+
+			case 'CHECK':
+				this.send(`${tag} OK CHECK completed`);
+				return;
+
+			default:
+				this.send(`${tag} BAD Unknown or unsupported command ${cmd}`);
+		}
+	}
+
+	async handleAuthenticatePlain(tag, b64) {
+		const decoded = Buffer.from(b64, 'base64').toString('utf8');
+		const parts = decoded.split('\0');
+		const username = parts[1] || parts[0] || '';
+		const password = parts[2] || '';
+		await this.authenticate(tag, username, password);
+	}
+
+	async authenticate(tag, email, password) {
+		try {
+			await this.client.login(email, password);
+			this.account = await this.client.resolveAccount(email);
+			this.state = 'AUTH';
+			this.send(`${tag} OK [CAPABILITY ${CAPABILITIES}] Logged in`);
+		} catch (err) {
+			this.send(`${tag} NO [AUTHENTICATIONFAILED] ${err.message}`);
+		}
+	}
+
+	handleList(tag, cmd, argStr) {
+		const args = tokenizeArgs(argStr);
+		const pattern = args[1] || '*';
+		if (pattern === '') {
+			this.send(`* ${cmd} (\\Noselect) "/" ""`);
+		} else {
+			for (const mb of MAILBOXES) {
+				if (pattern === '*' || pattern === '%' || mb.name.toLowerCase() === pattern.toLowerCase()) {
+					this.send(`* ${cmd} (${mb.attrs}) "/" "${mb.name}"`);
+				}
+			}
+		}
+		this.send(`${tag} OK ${cmd} completed`);
+	}
+
+	async loadFolderMessages(mailbox, forceRefresh = false) {
+		const cached = this.folderCache.get(mailbox.type);
+		if (!forceRefresh && cached && (Date.now() - cached.ts) < this.config.cacheTtlMs) {
+			return cached.messages;
+		}
+		const messages = await this.client.listEmails({
+			accountId: this.account.accountId,
+			type: mailbox.type,
+			allReceive: this.account.allReceive || 0,
+		});
+		this.folderCache.set(mailbox.type, { ts: Date.now(), messages });
+		return messages;
+	}
+
+	async handleSelect(tag, argStr, readOnly) {
+		const args = tokenizeArgs(argStr);
+		const mailbox = findMailbox(args[0]);
+		if (!mailbox) {
+			this.send(`${tag} NO [TRYCREATE] Mailbox does not exist`);
+			return;
+		}
+
+		this.mimeCache.clear();
+		this.deletedUids.clear();
+		this.messages = await this.loadFolderMessages(mailbox, true);
+		this.selectedMailbox = mailbox;
+		this.readOnly = readOnly;
+		this.state = 'SELECTED';
+
+		const exists = this.messages.length;
+		const firstUnseenIdx = this.messages.findIndex(m => m.unread === 0);
+		const uidNext = exists > 0 ? this.messages[exists - 1].emailId + 1 : 1;
+
+		this.send(`* ${exists} EXISTS`);
+		this.send(`* 0 RECENT`);
+		if (firstUnseenIdx !== -1) {
+			this.send(`* OK [UNSEEN ${firstUnseenIdx + 1}]`);
+		}
+		this.send(`* OK [UIDVALIDITY 1]`);
+		this.send(`* OK [UIDNEXT ${uidNext}]`);
+		this.send(`* FLAGS (\\Seen \\Deleted \\Flagged \\Answered)`);
+		this.send(`* OK [PERMANENTFLAGS (\\Seen \\Deleted \\*)]`);
+		this.send(`${tag} OK [${readOnly ? 'READ-ONLY' : 'READ-WRITE'}] ${readOnly ? 'EXAMINE' : 'SELECT'} completed`);
+	}
+
+	async handleStatus(tag, argStr) {
+		const args = tokenizeArgs(argStr);
+		const mailbox = findMailbox(args[0]);
+		if (!mailbox) {
+			this.send(`${tag} NO Mailbox does not exist`);
+			return;
+		}
+		const msgs = await this.loadFolderMessages(mailbox);
+		const unseen = msgs.filter(m => m.unread === 0).length;
+		const uidNext = msgs.length > 0 ? msgs[msgs.length - 1].emailId + 1 : 1;
+		const reqItems = (args[1] || 'MESSAGES UNSEEN').replace(/[()]/g, '').toUpperCase().split(/\s+/);
+
+		const parts = [];
+		for (const item of reqItems) {
+			if (item === 'MESSAGES') parts.push(`MESSAGES ${msgs.length}`);
+			else if (item === 'RECENT') parts.push('RECENT 0');
+			else if (item === 'UNSEEN') parts.push(`UNSEEN ${unseen}`);
+			else if (item === 'UIDNEXT') parts.push(`UIDNEXT ${uidNext}`);
+			else if (item === 'UIDVALIDITY') parts.push('UIDVALIDITY 1');
+		}
+		this.send(`* STATUS "${mailbox.name}" (${parts.join(' ')})`);
+		this.send(`${tag} OK STATUS completed`);
+	}
+
+	handleSearch(tag, argStr, isUid) {
+		const tokens = tokenizeArgs(argStr);
+		let matches = this.messages.map((m, idx) => ({ msg: m, seq: idx + 1 }));
+
+		for (let i = 0; i < tokens.length; i++) {
+			const kw = tokens[i].toUpperCase();
+			if (kw === 'ALL') {
+				continue;
+			} else if (kw === 'UNSEEN') {
+				matches = matches.filter(x => x.msg.unread === 0);
+			} else if (kw === 'SEEN') {
+				matches = matches.filter(x => x.msg.unread !== 0);
+			} else if (kw === 'DELETED') {
+				matches = matches.filter(x => this.deletedUids.has(x.msg.emailId));
+			} else if (kw === 'UNDELETED') {
+				matches = matches.filter(x => !this.deletedUids.has(x.msg.emailId));
+			} else if (kw === 'UID' && tokens[i + 1]) {
+				const uidSet = parseIdSet(tokens[++i], this.messages.map(m => m.emailId));
+				matches = matches.filter(x => uidSet.has(x.msg.emailId));
+			} else if (kw === 'SINCE' && tokens[i + 1]) {
+				const d = new Date(tokens[++i]).getTime();
+				if (!Number.isNaN(d)) {
+					matches = matches.filter(x => new Date(x.msg.createTime).getTime() >= d);
+				}
+			} else if (kw === 'BEFORE' && tokens[i + 1]) {
+				const d = new Date(tokens[++i]).getTime();
+				if (!Number.isNaN(d)) {
+					matches = matches.filter(x => new Date(x.msg.createTime).getTime() < d);
+				}
+			}
+		}
+
+		const ids = matches.map(x => (isUid ? x.msg.emailId : x.seq));
+		this.send(`* SEARCH${ids.length ? ' ' + ids.join(' ') : ''}`);
+		this.send(`${tag} OK SEARCH completed`);
+	}
+
+	getMime(msg) {
+		let mime = this.mimeCache.get(msg.emailId);
+		if (!mime) {
+			mime = buildRawMime(msg);
+			// Keep mimeCache bounded for 128 MB RAM limit
+			if (this.mimeCache.size > 40) {
+				const oldestKey = this.mimeCache.keys().next().value;
+				this.mimeCache.delete(oldestKey);
+			}
+			this.mimeCache.set(msg.emailId, mime);
+		}
+		return mime;
+	}
+
+	getFlagsList(msg) {
+		const flags = [];
+		if (msg.unread !== 0) flags.push('\\Seen');
+		if (this.deletedUids.has(msg.emailId)) flags.push('\\Deleted');
+		return flags;
+	}
+
+	async handleFetch(tag, argStr, isUid) {
+		const sp = argStr.indexOf(' ');
+		if (sp === -1) {
+			this.send(`${tag} BAD Invalid FETCH syntax`);
+			return;
+		}
+		const setStr = argStr.slice(0, sp).trim();
+		const itemsStr = argStr.slice(sp + 1).trim();
+		const items = expandFetchItems(itemsStr);
+		if (isUid && !items.some(i => i.toUpperCase() === 'UID')) {
+			items.unshift('UID');
+		}
+
+		const allKeys = isUid
+			? this.messages.map(m => m.emailId)
+			: this.messages.map((_, idx) => idx + 1);
+		const wanted = parseIdSet(setStr, allKeys);
+		const newlySeenIds = [];
+
+		for (let idx = 0; idx < this.messages.length; idx++) {
+			const msg = this.messages[idx];
+			const seq = idx + 1;
+			const key = isUid ? msg.emailId : seq;
+			if (!wanted.has(key)) continue;
+
+			const mime = this.getMime(msg);
+			const chunks = [];
+			let markSeen = false;
+
+			for (let k = 0; k < items.length; k++) {
+				const rawItem = items[k];
+				const upper = rawItem.toUpperCase();
+
+				if (k > 0) chunks.push(Buffer.from(' ', 'utf8'));
+
+				if (upper === 'UID') {
+					chunks.push(Buffer.from(`UID ${msg.emailId}`, 'utf8'));
+				} else if (upper === 'FLAGS') {
+					chunks.push(Buffer.from(`FLAGS (${this.getFlagsList(msg).join(' ')})`, 'utf8'));
+				} else if (upper === 'INTERNALDATE') {
+					chunks.push(Buffer.from(`INTERNALDATE "${formatImapInternalDate(msg.createTime)}"`, 'utf8'));
+				} else if (upper === 'RFC822.SIZE') {
+					chunks.push(Buffer.from(`RFC822.SIZE ${mime.raw.length}`, 'utf8'));
+				} else if (upper === 'ENVELOPE') {
+					chunks.push(Buffer.from(`ENVELOPE ${buildEnvelope(msg)}`, 'utf8'));
+				} else if (upper === 'BODYSTRUCTURE' || upper === 'BODY') {
+					chunks.push(Buffer.from(`${upper} ${buildBodyStructure(mime)}`, 'utf8'));
+				} else if (upper === 'RFC822') {
+					markSeen = true;
+					chunks.push(Buffer.from(`RFC822 {${mime.raw.length}}\r\n`, 'utf8'), mime.raw);
+				} else if (upper === 'RFC822.HEADER') {
+					chunks.push(Buffer.from(`RFC822.HEADER {${mime.headerRaw.length}}\r\n`, 'utf8'), mime.headerRaw);
+				} else if (upper === 'RFC822.TEXT') {
+					markSeen = true;
+					chunks.push(Buffer.from(`RFC822.TEXT {${mime.bodyRaw.length}}\r\n`, 'utf8'), mime.bodyRaw);
+				} else if (upper.startsWith('BODY.PEEK[') || upper.startsWith('BODY[')) {
+					const isPeek = upper.startsWith('BODY.PEEK[');
+					if (!isPeek) markSeen = true;
+
+					const closeIdx = rawItem.indexOf(']');
+					const section = closeIdx > -1 ? rawItem.slice(rawItem.indexOf('[') + 1, closeIdx) : '';
+					const partialSpec = closeIdx > -1 ? rawItem.slice(closeIdx + 1) : '';
+					const secUpper = section.trim().toUpperCase();
+
+					let dataBuf = mime.raw;
+					if (secUpper === 'HEADER') {
+						dataBuf = mime.headerRaw;
+					} else if (secUpper.startsWith('HEADER.FIELDS (')) {
+						const fieldList = section.slice(section.indexOf('(') + 1, section.lastIndexOf(')')).split(/\s+/);
+						dataBuf = extractHeaderFields(mime.headerRaw, fieldList);
+					} else if (secUpper === 'TEXT' || secUpper === '1' || secUpper === '2') {
+						dataBuf = mime.bodyRaw;
+					}
+
+					dataBuf = slicePartial(dataBuf, partialSpec);
+					const respLabel = `BODY[${section}]${partialSpec.replace(/\.\d+>$/, '>')}`;
+					chunks.push(Buffer.from(`${respLabel} {${dataBuf.length}}\r\n`, 'utf8'), dataBuf);
+				}
+			}
+
+			if (markSeen && msg.unread === 0 && !this.readOnly) {
+				msg.unread = 1;
+				newlySeenIds.push(msg.emailId);
+			}
+
+			const header = Buffer.from(`* ${seq} FETCH (`, 'utf8');
+			const footer = Buffer.from(`)\r\n`, 'utf8');
+			this.sendRaw(Buffer.concat([header, ...chunks, footer]));
+		}
+
+		if (newlySeenIds.length > 0) {
+			await this.client.markRead(newlySeenIds).catch(err => {
+				console.error('[imap] Failed to sync markRead:', err.message);
+			});
+		}
+
+		this.send(`${tag} OK FETCH completed`);
+	}
+
+	async handleStore(tag, argStr, isUid) {
+		const args = tokenizeArgs(argStr);
+		if (args.length < 3) {
+			this.send(`${tag} BAD Invalid STORE syntax`);
+			return;
+		}
+		const setStr = args[0];
+		const mode = args[1].toUpperCase();
+		const flagTokens = args[2].replace(/[()]/g, '').split(/\s+/).filter(Boolean);
+		const isSilent = mode.includes('.SILENT');
+
+		const allKeys = isUid
+			? this.messages.map(m => m.emailId)
+			: this.messages.map((_, idx) => idx + 1);
+		const wanted = parseIdSet(setStr, allKeys);
+		const toMarkRead = [];
+
+		for (let idx = 0; idx < this.messages.length; idx++) {
+			const msg = this.messages[idx];
+			const seq = idx + 1;
+			const key = isUid ? msg.emailId : seq;
+			if (!wanted.has(key)) continue;
+
+			const hasSeen = flagTokens.some(f => f.toLowerCase() === '\\seen');
+			const hasDel = flagTokens.some(f => f.toLowerCase() === '\\deleted');
+
+			if (mode.startsWith('+FLAGS')) {
+				if (hasSeen && msg.unread === 0) {
+					msg.unread = 1;
+					toMarkRead.push(msg.emailId);
+				}
+				if (hasDel) this.deletedUids.add(msg.emailId);
+			} else if (mode.startsWith('-FLAGS')) {
+				if (hasDel) this.deletedUids.delete(msg.emailId);
+			} else if (mode.startsWith('FLAGS')) {
+				if (hasSeen && msg.unread === 0) {
+					msg.unread = 1;
+					toMarkRead.push(msg.emailId);
+				}
+				if (hasDel) this.deletedUids.add(msg.emailId);
+				else this.deletedUids.delete(msg.emailId);
+			}
+
+			if (!isSilent) {
+				this.send(`* ${seq} FETCH (FLAGS (${this.getFlagsList(msg).join(' ')}) UID ${msg.emailId})`);
+			}
+		}
+
+		if (toMarkRead.length > 0 && !this.readOnly) {
+			await this.client.markRead(toMarkRead).catch(err => {
+				console.error('[imap] STORE markRead failed:', err.message);
+			});
+		}
+
+		this.send(`${tag} OK STORE completed`);
+	}
+
+	async handleExpunge(tag, sendResponses) {
+		if (this.readOnly || this.deletedUids.size === 0) {
+			if (sendResponses) this.send(`${tag} OK EXPUNGE completed`);
+			return;
+		}
+
+		const idsToDelete = Array.from(this.deletedUids);
+		await this.client.deleteEmails(idsToDelete);
+
+		// Remove from local list & emit EXPUNGE sequence numbers (adjusted as removed)
+		let offset = 0;
+		const remaining = [];
+		for (let idx = 0; idx < this.messages.length; idx++) {
+			const msg = this.messages[idx];
+			if (this.deletedUids.has(msg.emailId)) {
+				if (sendResponses) {
+					this.send(`* ${idx + 1 - offset} EXPUNGE`);
+				}
+				this.mimeCache.delete(msg.emailId);
+				offset++;
+			} else {
+				remaining.push(msg);
+			}
+		}
+
+		this.messages = remaining;
+		this.deletedUids.clear();
+		this.folderCache.delete(this.selectedMailbox.type);
+
+		if (sendResponses) {
+			this.send(`${tag} OK EXPUNGE completed`);
+		}
+	}
+}
+
+function createImapServer(config, tlsCredentials) {
+	const server = tls.createServer(
+		{
+			key: tlsCredentials.key,
+			cert: tlsCredentials.cert,
+			minVersion: 'TLSv1.2',
+		},
+		(socket) => {
+			const session = new ImapSession(socket, config);
+			session.start();
+		}
+	);
+	return server;
+}
+
+module.exports = { createImapServer, ImapSession, parseIdSet, tokenizeArgs };
