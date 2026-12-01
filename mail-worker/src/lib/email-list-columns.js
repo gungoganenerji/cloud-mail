@@ -37,3 +37,32 @@ export const emailBriefColumns = {
 	content: sql`CASE WHEN trim(coalesce(${email.text}, '')) != '' THEN NULL ELSE ${sqlStripWhitespace(email.content)} END`.as('content'),
 	text: sql`substr(coalesce(${email.text}, ''), 1, ${EMAIL_LIST_TEXT_LEN})`.as('text'),
 };
+
+/**
+ * IMAP/SMTP köprüsü için minimal sütun seti (full=2).
+ *
+ * Köprü yalnızca MIME üretmek için gereken alanları kullanır. `bcc`, `code`,
+ * `status`, `message`, `resendEmailId`, `relation` gibi sütunlar hiç
+ * okunmaz. D1'den daha az sütun çekmek Worker'ın CPU/bellek tüketimini
+ * düşürür — Cloudflare'in 10 ms CPU limitinde (Error 1102) bu kritik.
+ */
+export const emailBridgeColumns = {
+	emailId: email.emailId,
+	sendEmail: email.sendEmail,
+	name: email.name,
+	senderEmail: email.senderEmail,
+	accountId: email.accountId,
+	userId: email.userId,
+	subject: email.subject,
+	text: email.text,
+	content: email.content,
+	cc: email.cc,
+	recipient: email.recipient,
+	toEmail: email.toEmail,
+	toName: email.toName,
+	inReplyTo: email.inReplyTo,
+	messageId: email.messageId,
+	type: email.type,
+	unread: email.unread,
+	createTime: email.createTime,
+};

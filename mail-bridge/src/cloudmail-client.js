@@ -8,6 +8,9 @@ class CloudMailClient {
 		this.baseUrl = baseUrl.replace(/\/+$/, '');
 		this.token = null;
 		this.maxSyncEmails = options.maxSyncEmails || 100;
+		// Worker CPU limiti nedeniyle sayfa boyutu küçük tutulur (Cloudflare 1102).
+		// Ücretsiz plan 10 ms CPU/istek verir; 10 mail'lik sayfalar bu bütçeye sığar.
+		this.pageSize = Math.max(1, Math.min(25, options.pageSize || 10));
 		this.fetchImpl = options.fetchImpl || globalThis.fetch;
 		// E-019: asılı bir worker/R2 çağrısı IMAP oturumunun işleme zincirini
 		// süresiz kilitliyordu. Her dış çağrı kendi zaman aşımıyla döner.
@@ -49,6 +52,10 @@ class CloudMailClient {
 		const json = await res.json().catch(() => null);
 		if (!res.ok || !json || json.code !== 200) {
 			const msg = (json && json.message) || `HTTP ${res.status}`;
+			// 5xx'te gövdeyi de logla: cloud-mail tarafındaki gerçek nedeni görmek için.
+			if (res.status >= 500) {
+				console.error(`[cloud-mail] ${path} → HTTP ${res.status} body=${JSON.stringify(json)}`);
+			}
 			const err = new Error(`cloud-mail API error (${path}): ${msg}`);
 			err.status = res.status;
 			err.code = json && json.code;
@@ -114,7 +121,9 @@ class CloudMailClient {
 		let cursorId = 0;
 
 		while (collected.length < this.maxSyncEmails) {
-			const pageSize = Math.min(50, this.maxSyncEmails - collected.length);
+			// Sayfa boyutu bilinçli olarak küçük: cloud-mail Worker'ın CPU limiti
+			// (Cloudflare 1102) tek istekte çok mail döndürünce aşılıyor.
+			const pageSize = Math.min(this.pageSize, this.maxSyncEmails - collected.length);
 			const data = await this.request('/email/list', {
 				query: {
 					accountId,
@@ -123,7 +132,11 @@ class CloudMailClient {
 					emailId: cursorId,
 					size: pageSize,
 					timeSort: 0,
-					full: 1,
+					// full=2 → ham içerik modu: worker proxy URL yeniden yazımını
+					// atlar. O adım her mail için DOM parse ettiğinden Cloudflare
+					// Worker CPU limitini aşıyordu (Error 1102). Outlook ham HTML
+					// beklediği için bu mod hem doğru hem çok daha hızlı.
+					full: 2,
 				},
 			});
 

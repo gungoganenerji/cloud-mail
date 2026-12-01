@@ -1,6 +1,6 @@
 import orm from '../entity/orm';
 import email from '../entity/email';
-import { emailListColumns, emailBriefColumns, EMAIL_LIST_TEXT_LEN } from '../lib/email-list-columns';
+import { emailListColumns, emailBriefColumns, emailBridgeColumns, EMAIL_LIST_TEXT_LEN } from '../lib/email-list-columns';
 import { attConst, emailConst, isDel, settingConst } from '../const/entity-const';
 import { and, desc, eq, gt, inArray, notInArray, lt, count, asc, sql, ne, or, like, lte, gte } from 'drizzle-orm';
 import { star } from '../entity/star';
@@ -71,12 +71,15 @@ const emailService = {
 			full = 1;
 		}
 
-		full = full === 1;
+		// full=2 → IMAP/SMTP köprüsü modu: tam içerik, proxy yeniden yazımı YOK.
+		// (proxy yeniden yazımı her mail için DOM parse ettiğinden Worker CPU
+		// limitini aşıyordu — Cloudflare 1102.)
+		const rawContent = full === 2;
+		full = full === 1 || rawContent;
 
 		if (size > 50) {
 			size = 50;
 		}
-
 		if (isNaN(allReceive)) {
 			let accountRow = await accountService.selectById(c, accountId);
 			allReceive = accountRow.allReceive;
@@ -105,25 +108,28 @@ const emailService = {
 			startDate,
 			endDate,
 		});
-		const columns = full ? emailListColumns : emailBriefColumns;
+		const columns = rawContent ? emailBridgeColumns : (full ? emailListColumns : emailBriefColumns);
 
+		// Köprü modunda `star` JOIN'i ve toplam sayımı gereksiz: köprü ikisini de
+		// kullanmıyor. Bu iki sorgu Worker CPU'sunun önemli bir kısmını yiyordu.
 		const query = orm(c)
-			.select({
-				...columns,
-				starId: star.starId
-			})
-			.from(email)
-			.leftJoin(
+			.select(rawContent ? { ...columns } : { ...columns, starId: star.starId })
+			.from(email);
+
+		if (!rawContent) {
+			query.leftJoin(
 				star,
 				and(
 					eq(star.emailId, email.emailId),
 					eq(star.userId, userId)
 				)
-			)
-			.innerJoin(
-				account,
-				eq(account.accountId, email.accountId)
-			)
+			);
+		}
+
+		query.innerJoin(
+			account,
+			eq(account.accountId, email.accountId)
+		)
 			.where(and(...filters));
 
 		if (timeSort) {
@@ -134,36 +140,44 @@ const emailService = {
 
 		const listQuery = query.limit(size).all();
 
-		const totalQuery = orm(c).select({ total: count() }).from(email)
-			.innerJoin(
-				account,
-				eq(account.accountId, email.accountId)
-			)
-			.where(and(...countFilters))
-			.get();
+		// Köprü modunda toplam sayı ve "en son mail" sorguları atlanır; köprü
+		// yalnızca listeyi kullanır.
+		const totalQuery = rawContent
+			? Promise.resolve({ total: 0 })
+			: orm(c).select({ total: count() }).from(email)
+				.innerJoin(
+					account,
+					eq(account.accountId, email.accountId)
+				)
+				.where(and(...countFilters))
+				.get();
 
-		const latestEmailQuery = orm(c).select({
-			emailId: email.emailId,
-			accountId: email.accountId,
-			userId: email.userId,
-		}).from(email).where(
-			and(
-				eq(email.userId, userId),
-				eq(email.type, type),
-				eq(email.isDel, isDel.NORMAL),
-				allReceive ? undefined : eq(email.accountId, accountId)
-			))
-			.orderBy(desc(email.emailId)).limit(1).get();
+		const latestEmailQuery = rawContent
+			? Promise.resolve(null)
+			: orm(c).select({
+				emailId: email.emailId,
+				accountId: email.accountId,
+				userId: email.userId,
+			}).from(email).where(
+				and(
+					eq(email.userId, userId),
+					eq(email.type, type),
+					eq(email.isDel, isDel.NORMAL),
+					allReceive ? undefined : eq(email.accountId, accountId)
+				))
+				.orderBy(desc(email.emailId)).limit(1).get();
 
 		let [list, totalRow, latestEmail] = await Promise.all([listQuery, totalQuery, latestEmailQuery]);
 
-		list = list.map(item => ({
-			...item,
-			isStar: item.starId != null ? 1 : 0
-		}));
+		if (!rawContent) {
+			list = list.map(item => ({
+				...item,
+				isStar: item.starId != null ? 1 : 0
+			}));
+		}
 
 		if (full) {
-			await this.emailAddAtt(c, list);
+			await this.emailAddAtt(c, list, rawContent);
 		} else {
 			this.applyListText(list);
 		}
@@ -1411,7 +1425,7 @@ const emailService = {
 		return list;
 	},
 
-	async emailAddAtt(c, list) {
+	async emailAddAtt(c, list, skipRewrite = false) {
 
 		const emailIds = list.map(item => item.emailId);
 
@@ -1423,6 +1437,13 @@ const emailService = {
 				const atts = attList.filter(attRow => attRow.emailId === emailRow.emailId);
 				emailRow.attList = atts;
 			});
+		}
+
+		// IMAP/SMTP köprüsü ham HTML ister: /proxy yeniden yazımı her mail için
+		// linkedom ile DOM parse ettiği için Worker CPU limitini aşıyor
+		// (Cloudflare 1102). Köprü proxy URL'lerini kullanmadığı için atlanır.
+		if (skipRewrite) {
+			return;
 		}
 
 		// 完整邮件查询：给附件后，把正文外链图改成 /proxy?url=。
