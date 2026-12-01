@@ -47,9 +47,43 @@ Outlook Mobil ──▶│ TLS handshake → SNI                          │
 | **`IDLE` anlık bildirim** — yeni mail geldiğinde `* N EXISTS` push | ✅ |
 | **Yanıt eşleştirme (threading)** — `In-Reply-To` → `cloud-mail` `emailId` çözümlemesi | ✅ |
 | **`BODY[1]` / `BODY[2]` bölüm erişimi** — ekler gövdeye sızmaz, doğru part numaralandırması | ✅ |
-| Let's Encrypt otomatik sertifika (Cloudflare DNS-01, port 80 gerekmez) | ✅ |
-| Sertifika otomatik yenileme (24 saatte bir kontrol, kesintisiz hot-swap) | ✅ |
-| 128 MB RAM dostu (bellek sınırlı MIME önbelleği) | ✅ |
+| **`UID SEARCH 1:*` sequence-set** (RFC 3501 §6.4.4) — Outlook'un kullandığı biçim | ✅ |
+| **`full=2` ham içerik modu** — Worker CPU limitini (Cloudflare 1102) aşmamak için | ✅ |
+| **`IMAP_TRACE=1`** — çift yönlü IMAP komut/yanıt izleme (parolalar maskelenir) | ✅ |
+| Let's Encrypt: certbot dosyaları **veya** Cloudflare DNS-01 | ✅ |
+| Sertifika otomatik yenileme — SIGHUP (certbot hook) veya 24 saatlik kontrol | ✅ |
+| 128 MB RAM dostu (bayt bütçeli MIME önbelleği) | ✅ |
+
+---
+
+## ⚠️ Cloudflare Worker CPU Limiti (Error 1102)
+
+`cloud-mail` Workers **ücretsiz planında istek başına 10 ms CPU** vardır. Mail listesi
+dönerken Worker her mail için `linkedom` ile DOM parse ederse bu limit aşılır ve
+Cloudflare `503 / Error 1102` döner. Köprü bu durumda gelen kutusunu hiç yükleyemez.
+
+Köprü bunu **`full=2`** isteyerek önler:
+
+| | `full=1` (web arayüzü) | `full=2` (köprü) |
+|---|---|---|
+| Dönen sütun sayısı | 26 (tümü) | 18 (yalnızca MIME için gerekli) |
+| `star` LEFT JOIN | ✅ | ❌ atlanır |
+| `COUNT(*)` toplam | ✅ | ❌ atlanır |
+| "En son mail" sorgusu | ✅ | ❌ atlanır |
+| Proxy URL yeniden yazımı (DOM parse) | ✅ | ❌ atlanır |
+
+Ek olarak köprü **sayfa başına 10 mail** ister (`pageSize`). 300 mail ≈ 4.9 sn'de
+çekilir ve limit aşılmaz. Bu davranışı değiştirmek gerekirse:
+
+```env
+# Daha yavaş ama daha güvenli (CPU limiti çok sıkıysa)
+MAX_SYNC_EMAILS=100
+```
+
+> [!IMPORTANT]
+> `full=2` desteği `mail-worker` tarafında `email-service.list()` içinde
+> `rawContent` bayrağıyla gelir. Eski bir worker sürümü kullanıyorsanız köprü
+> `full=1`'e düşer ve 1102 hatası geri gelir — **worker'ı da güncelleyin**.
 
 ---
 
@@ -71,15 +105,17 @@ Ardından **My Profile → API Tokens → Create Token** ile yalnızca bu zone i
 
 ## Adım 2: Sunucu Kurulumu
 
-### Seçenek A — VPS (GratisVPS, Oracle, Hetzner…) ⭐ önerilen
+### Seçenek A — VPS (Ubuntu + nginx + certbot) ⭐ test edildi
 Gerçek bir sunucuda **standart portlar** kullanılır, SNI hilesine gerek yoktur.
-Ayrıntılı rehber: [doc/gratisvps-kurulum.md](../doc/gratisvps-kurulum.md)
+Ayrıntılı rehber: [doc/vps-kurulum.md](../doc/vps-kurulum.md)
 
 ```env
 IMAP_PORT=993
 SMTP_PORT=465
 IMAP_DOMAIN=imap.domaininiz.com
 SMTP_DOMAIN=smtp.domaininiz.com
+TLS_CERT_PATH=/etc/cloud-mail-bridge/tls/fullchain.pem
+TLS_KEY_PATH=/etc/cloud-mail-bridge/tls/privkey.pem
 ```
 
 ### Seçenek B — Tek port veren platform (fps.ms, Railway…)
@@ -189,6 +225,7 @@ npm run preflight   # canlı cloud-mail'e karşı ön kontrol
 | `ALLOW_SELF_SIGNED` | ➖ | `true` → yerel test için self-signed sertifika |
 | `SERVER_PORT` / `PORT` | ➖ | **Tek port modu.** Platformun verdiği port |
 | `MAX_SYNC_EMAILS` | ➖ | Klasör başına maksimum mail (varsayılan 100) |
+| `IMAP_TRACE` | ➖ | `1` → çift yönlü IMAP komut/yanıt logu (parolalar maskelenir). Teşhis için |
 | `CACHE_TTL_SECONDS` | ➖ | Liste önbellek süresi (varsayılan 20) |
 | `IDLE_POLL_SECONDS` | ➖ | IDLE sırasında yeni mail kontrolü (varsayılan 30) |
 | `SOCKET_IDLE_TIMEOUT_SECONDS` | ➖ | Boşta bağlantı zaman aşımı (varsayılan 300, en az 120) |
