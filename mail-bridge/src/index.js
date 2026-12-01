@@ -166,7 +166,7 @@ async function startMailServers(config, tlsCredentials) {
 	const servers = [];
 	const healthState = { imap: null, smtp: null };
 
-	// ── Ayrı port modu (VPS / serv00): IMAP ve SMTP kendi portlarında ────────
+	// ── Ayrı port modu (VPS): IMAP ve SMTP kendi portlarında ────────────────
 	if (config.separatePorts) {
 		console.log('[boot] Mode: separate ports (no SNI routing needed)');
 

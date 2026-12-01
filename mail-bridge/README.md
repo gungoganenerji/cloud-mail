@@ -6,7 +6,7 @@ Outlook Mobil (iOS / Android) uygulamasının **`cloud-mail`** hesabınıza bağ
 
 İki çalışma modu vardır:
 
-### Mod A — Ayrı portlar (VPS / serv00) ⭐ önerilen
+### Mod A — Ayrı portlar (VPS) ⭐ önerilen
 `IMAP_PORT` veya `SMTP_PORT` tanımlıysa devreye girer. Outlook'ta standart portlar kullanılır, SNI hilesine gerek yoktur.
 
 ```
@@ -118,7 +118,7 @@ TLS_CERT_PATH=/etc/cloud-mail-bridge/tls/fullchain.pem
 TLS_KEY_PATH=/etc/cloud-mail-bridge/tls/privkey.pem
 ```
 
-### Seçenek B — Tek port veren platform (fps.ms, Railway…)
+### Seçenek B — Tek port veren platform
 `SERVER_PORT` platform tarafından atanır; SNI ile protokol ayrılır.
 
 ```env
@@ -140,7 +140,7 @@ npm start
 İlk açılışta `imap.` ve `smtp.` alan adlarını kapsayan **tek bir SAN sertifikası** `./certs/` altına alınır.
 
 > [!NOTE]
-> Tek port modunda (fps.ms) konteyner uyumaz ancak **günde 1 kez panelden "Renew"** gerekir. VPS modunda böyle bir şart yoktur; systemd ile 7/24 çalışır.
+> Tek port modunda konteyner uyumaz ancak bazı platformlar **günde 1 kez panelden "Renew"** ister. VPS modunda böyle bir şart yoktur; systemd ile 7/24 çalışır.
 
 ---
 
