@@ -148,5 +148,7 @@ Testler; gerçek TLS el sıkışması, SNI yönlendirmesi, IMAP oturumu (login �
 | `MAX_SYNC_EMAILS` | ➖ | Klasör başına maksimum mail (varsayılan 100) |
 | `CACHE_TTL_SECONDS` | ➖ | Liste önbellek süresi (varsayılan 20) |
 | `IDLE_POLL_SECONDS` | ➖ | IDLE sırasında yeni mail kontrolü (varsayılan 30) |
+| `SOCKET_IDLE_TIMEOUT_SECONDS` | ➖ | Boşta bağlantı zaman aşımı (varsayılan 300, en az 120) |
+| `MAX_CONNECTIONS` | ➖ | Eşzamanlı bağlantı tavanı, IMAP+SMTP ortak (varsayılan 200) |
 
 \* Let's Encrypt kullanılıyorsa zorunlu.
