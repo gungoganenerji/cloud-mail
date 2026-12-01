@@ -27,3 +27,4 @@ mail-vue/dist
 .venv
 git-tools.js
 .metodoloji/
+mail-worker/wrangler-local.toml

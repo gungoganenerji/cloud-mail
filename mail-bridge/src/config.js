@@ -33,10 +33,22 @@ function getConfig() {
 	const port = Number(process.env.SERVER_PORT || process.env.PORT || 1993);
 	const host = process.env.HOST || '0.0.0.0';
 
+	// Ayrı port modu (VPS / serv00): SNI hilesine gerek kalmadan IMAP ve SMTP
+	// kendi portlarında dinler. Tanımlıysa SERVER_PORT yok sayılır.
+	const imapPortRaw = (process.env.IMAP_PORT || '').trim();
+	const smtpPortRaw = (process.env.SMTP_PORT || '').trim();
+	const imapPort = imapPortRaw ? Number(imapPortRaw) : null;
+	const smtpPort = smtpPortRaw ? Number(smtpPortRaw) : null;
+	const separatePorts = imapPort !== null || smtpPort !== null;
+
 	return {
 		cloudMailUrl,
 		port,
 		host,
+		// Ayrı port modu
+		separatePorts,
+		imapPort,
+		smtpPort,
 		imapDomain: (process.env.IMAP_DOMAIN || '').trim(),
 		smtpDomain: (process.env.SMTP_DOMAIN || '').trim(),
 		cfApiToken: (process.env.CF_API_TOKEN || '').trim(),

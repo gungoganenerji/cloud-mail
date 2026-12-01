@@ -5,7 +5,9 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test test/bridge.test.js"
+    "test": "node --test test/bridge.test.js test/separate-ports.test.js",
+    "smoke": "node test/smoke-boot.js",
+    "preflight": "node scripts/preflight.js"
   },
   "engines": {
     "node": ">=20.0.0"
