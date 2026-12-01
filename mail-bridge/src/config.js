@@ -99,6 +99,8 @@ function getConfig() {
 		// HTTP sağlık kontrolü bekler ve portu PORT değişkeniyle bildirir.
 		// Öncelik: HEALTH_PORT > PORT > 8080. HEALTH_PORT=0 → kapalı.
 		healthPort: resolveHealthPort(),
+		// IMAP komut izleme (teşhis). IMAP_TRACE=1 ile açılır; parolalar maskelenir.
+		imapTrace: process.env.IMAP_TRACE === '1',
 	};
 }
 

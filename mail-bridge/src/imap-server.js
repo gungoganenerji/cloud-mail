@@ -266,6 +266,9 @@ class ImapSession {
 	}
 
 	send(line) {
+		if (this.config.imapTrace) {
+			console.log(`[imap] > ${String(line).slice(0, 200)}`);
+		}
 		if (!this.socket.destroyed) {
 			this.socket.write(line + '\r\n');
 		}
@@ -403,6 +406,13 @@ class ImapSession {
 	async handleLine(line) {
 		const trimmed = line.trim();
 		if (!trimmed) return;
+
+		// Teşhis: hangi IMAP komutlarının geldiğini görmek için. Parola
+		// içeren satırlar maskelenir. IMAP_TRACE=1 ile açılır.
+		if (this.config.imapTrace) {
+			const safe = trimmed.replace(/("(?:LOGIN|AUTHENTICATE)[^"]*")\s+"[^"]*"/i, '$1 "***"');
+			console.log(`[imap] < ${safe.slice(0, 160)}`);
+		}
 
 		if (this.idleTag) {
 			if (trimmed.toUpperCase() === 'DONE') {
@@ -826,6 +836,10 @@ class ImapSession {
 		const tokens = tokenizeArgs(argStr);
 		let pos = 0;
 
+		// emailId → sequence numarası; sequence-set ölçütünde O(1) arama için.
+		const seqOf = new Map();
+		this.messages.forEach((m, i) => seqOf.set(m.emailId, i + 1));
+
 		const text = value => String(value ?? '').toLowerCase();
 		const contains = (value, needle) => text(value).includes(text(needle));
 
@@ -928,6 +942,20 @@ class ImapSession {
 				const left = parseKey();
 				const right = parseKey();
 				return left && right ? m => left(m) || right(m) : null;
+			}
+			// RFC 3501 §6.4.4: bir sequence-set (ör. "1:*", "1:100,200")
+			// doğrudan anahtar olarak da verilebilir — UID SEARCH'te UID
+			// aralığı, normal SEARCH'te sequence numarası aralığı anlamına
+			// gelir. Outlook "UID SEARCH 1:* SINCE ..." gönderiyor; bunu
+			// tanımamak tüm senkronu düşürüyordu.
+			if (/^[\d*:,]+$/.test(raw) && /\d|\*/.test(raw)) {
+				if (isUid) {
+					const set = parseIdSet(raw, this.messages.map(m => m.emailId));
+					return m => set.has(m.emailId);
+				}
+				const maxSeq = this.messages.length;
+				const seqSet = parseIdSet(raw, Array.from({ length: maxSeq }, (_, i) => i + 1));
+				return m => seqSet.has(seqOf.get(m.emailId));
 			}
 			return leaf(key);
 		};
