@@ -28,6 +28,22 @@ function loadDotEnv(envPath) {
 
 loadDotEnv(path.resolve(__dirname, '..', '.env'));
 
+/**
+ * Sağlık uç noktası portunu belirler.
+ * Clever Cloud gibi PaaS'lar portu PORT ile bildirir; onu HEALTH_PORT'tan
+ * sonra, 8080'den önce değerlendiririz. HEALTH_PORT=0 açıkça kapatır.
+ */
+function resolveHealthPort() {
+	const explicit = process.env.HEALTH_PORT;
+	if (explicit !== undefined && String(explicit).trim() !== '') {
+		const n = Number(explicit);
+		return Number.isNaN(n) ? 8080 : n;
+	}
+	const fromPlatform = Number(process.env.PORT);
+	if (!Number.isNaN(fromPlatform) && fromPlatform > 0) return fromPlatform;
+	return 8080;
+}
+
 function getConfig() {
 	const cloudMailUrl = (process.env.CLOUD_MAIL_URL || '').replace(/\/+$/, '');
 	const port = Number(process.env.SERVER_PORT || process.env.PORT || 1993);
@@ -66,8 +82,9 @@ function getConfig() {
 		// E-021: tek TLS portunda eşzamanlı bağlantı tavanı (IMAP+SMTP ortak).
 		maxConnections: Math.max(1, Number(process.env.MAX_CONNECTIONS || 200)),
 		// HTTP health endpoint. Clever Cloud gibi platformlar dağıtım sırasında
-		// 8080'de HTTP sağlık kontrolü bekler. 0 = kapalı.
-		healthPort: Number(process.env.HEALTH_PORT ?? 8080),
+		// HTTP sağlık kontrolü bekler ve portu PORT değişkeniyle bildirir.
+		// Öncelik: HEALTH_PORT > PORT > 8080. HEALTH_PORT=0 → kapalı.
+		healthPort: resolveHealthPort(),
 	};
 }
 

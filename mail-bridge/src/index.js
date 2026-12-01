@@ -179,7 +179,10 @@ async function main() {
 				if (fresh.cert === tlsCredentials.cert) return;
 
 				tlsCredentials = fresh;
-				for (const s of servers) s.refreshCredentials(fresh);
+				for (const s of servers) {
+					// HTTP sağlık sunucusunun sertifikası yok; atlanır.
+					if (typeof s.refreshCredentials === 'function') s.refreshCredentials(fresh);
+				}
 				console.log('[cert] Certificate renewed and hot-swapped');
 			} catch (err) {
 				console.error('[cert] Renewal check failed:', err.message);
@@ -202,6 +205,12 @@ async function main() {
 	};
 	process.on('SIGINT', shutdown);
 	process.on('SIGTERM', shutdown);
+
+	// PaaS'lar uygulamayı kapatırken SIGTERM gönderir; yukarıdaki handler yeterli.
+	// Beklenmeyen bir hata süreci düşürmesin diye son bir güvenlik ağı:
+	process.on('unhandledRejection', (err) => {
+		console.error('[warn] unhandledRejection:', err?.message || err);
+	});
 }
 
 if (require.main === module) {
