@@ -223,6 +223,21 @@ function getOrCreateSelfSignedCert(certDir, commonName = 'localhost') {
 	return { cert, key };
 }
 
+/**
+ * Sertifika dosyalarının son değişiklik zamanını döner.
+ * certbot gibi dış araçlar sertifikayı yenilediğinde değişimi yakalamak için.
+ */
+function statCredentials(config) {
+	if (!config.tlsCertPath || !config.tlsKeyPath) return null;
+	try {
+		const c = fs.statSync(config.tlsCertPath);
+		const k = fs.statSync(config.tlsKeyPath);
+		return `${c.mtimeMs}:${k.mtimeMs}:${c.size}:${k.size}`;
+	} catch {
+		return null;
+	}
+}
+
 async function loadTlsCredentials(config) {
 	if (config.tlsCertPath && config.tlsKeyPath) {
 		return {
@@ -251,4 +266,4 @@ async function loadTlsCredentials(config) {
 	);
 }
 
-module.exports = { loadTlsCredentials };
+module.exports = { loadTlsCredentials, statCredentials };

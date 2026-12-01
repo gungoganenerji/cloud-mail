@@ -2,8 +2,9 @@
 
 const tls = require('tls');
 const http = require('http');
+const fs = require('fs');
 const { getConfig } = require('./config');
-const { loadTlsCredentials } = require('./cert-manager');
+const { loadTlsCredentials, statCredentials } = require('./cert-manager');
 const { ImapSession } = require('./imap-server');
 const { SmtpSession } = require('./smtp-server');
 
@@ -211,9 +212,35 @@ async function startMailServers(config, tlsCredentials) {
 	const healthServer = startHealthServer(config, healthState);
 	if (healthServer) servers.push(healthServer);
 
-	// ── Sertifika otomatik yenileme (sıcak değişim, kesintisiz) ──────────────
+	// ── Sertifika yenileme ───────────────────────────────────────────────────
+	// İki kaynak var:
+	//  1) certbot/nginx gibi dış araçlar (TLS_CERT_PATH) → dosya değişimini izle
+	//  2) dahili ACME DNS-01 (CF_API_TOKEN) → günde bir kontrol et
+	const isFileBasedCert = Boolean(config.tlsCertPath && config.tlsKeyPath);
 	const canAutoRenew = config.imapDomain && config.cfApiToken && config.acmeEmail;
-	if (canAutoRenew) {
+
+	if (isFileBasedCert) {
+		// certbot yenilediğinde dosya mtime'ı değişir; 5 dakikada bir bak.
+		let lastStat = statCredentials(config);
+		const watch = setInterval(() => {
+			const now = statCredentials(config);
+			if (!now || now === lastStat) return;
+			lastStat = now;
+			try {
+				const fresh = {
+					cert: fs.readFileSync(config.tlsCertPath, 'utf8'),
+					key: fs.readFileSync(config.tlsKeyPath, 'utf8'),
+				};
+				for (const s of servers) {
+					if (typeof s.refreshCredentials === 'function') s.refreshCredentials(fresh);
+				}
+				console.log('[cert] Sertifika dosyadan yeniden yüklendi (certbot)');
+			} catch (err) {
+				console.error('[cert] Dosya yeniden yüklenemedi:', err.message);
+			}
+		}, 5 * 60 * 1000);
+		watch.unref();
+	} else if (canAutoRenew) {
 		const timer = setInterval(async () => {
 			try {
 				const fresh = await loadTlsCredentials(config);
@@ -246,6 +273,28 @@ async function startMailServers(config, tlsCredentials) {
 	};
 	process.on('SIGINT', shutdown);
 	process.on('SIGTERM', shutdown);
+
+	// SIGHUP: certbot sertifikayı yeniledikten sonra gönderilir.
+	// Süreç yeniden başlamadan yeni sertifikayı yükler (kesintisiz).
+	process.on('SIGHUP', () => {
+		console.log('[cert] SIGHUP alındı; sertifika yeniden yükleniyor...');
+		try {
+			if (!config.tlsCertPath || !config.tlsKeyPath) {
+				console.warn('[cert] Dosya tabanlı sertifika yok; SIGHUP yok sayıldı.');
+				return;
+			}
+			const fresh = {
+				cert: fs.readFileSync(config.tlsCertPath, 'utf8'),
+				key: fs.readFileSync(config.tlsKeyPath, 'utf8'),
+			};
+			for (const s of servers) {
+				if (typeof s.refreshCredentials === 'function') s.refreshCredentials(fresh);
+			}
+			console.log('[cert] Sertifika yeniden yüklendi (SIGHUP)');
+		} catch (err) {
+			console.error('[cert] SIGHUP ile yükleme başarısız:', err.message);
+		}
+	});
 
 	// PaaS'lar uygulamayı kapatırken SIGTERM gönderir; yukarıdaki handler yeterli.
 	// Beklenmeyen bir hata süreci düşürmesin diye son bir güvenlik ağı:

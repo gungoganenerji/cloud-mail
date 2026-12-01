@@ -29,6 +29,18 @@ function loadDotEnv(envPath) {
 loadDotEnv(path.resolve(__dirname, '..', '.env'));
 
 /**
+ * Sertifika dizinini çözer.
+ * Mutlak yol verilirse aynen kullanılır. Göreli yol verilirse paket köküne
+ * (mail-bridge/) göre çözülür — böylece systemd WorkingDirectory değişse bile
+ * sertifikalar aynı yerde kalır ve her açılışta yeniden istenmez.
+ */
+function resolveCertDir() {
+	const raw = (process.env.CERT_DIR || './certs').trim();
+	if (path.isAbsolute(raw)) return raw;
+	return path.resolve(__dirname, '..', raw);
+}
+
+/**
  * Sağlık uç noktası portunu belirler.
  * Clever Cloud gibi PaaS'lar portu PORT ile bildirir; onu HEALTH_PORT'tan
  * sonra, 8080'den önce değerlendiririz. HEALTH_PORT=0 açıkça kapatır.
@@ -69,7 +81,9 @@ function getConfig() {
 		smtpDomain: (process.env.SMTP_DOMAIN || '').trim(),
 		cfApiToken: (process.env.CF_API_TOKEN || '').trim(),
 		acmeEmail: (process.env.ACME_EMAIL || '').trim(),
-		certDir: path.resolve(__dirname, '..', process.env.CERT_DIR || './certs'),
+		// Sertifika dizini: göreli yol CWD'ye bağlı kalmasın diye __dirname'e
+		// göre çözülür. systemd'de WorkingDirectory değişse bile aynı yere yazar.
+		certDir: resolveCertDir(),
 		tlsCertPath: (process.env.TLS_CERT_PATH || '').trim(),
 		tlsKeyPath: (process.env.TLS_KEY_PATH || '').trim(),
 		allowSelfSigned: process.env.ALLOW_SELF_SIGNED === 'true',
