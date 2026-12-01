@@ -1,6 +1,7 @@
 'use strict';
 
 const tls = require('tls');
+const http = require('http');
 const { getConfig } = require('./config');
 const { loadTlsCredentials } = require('./cert-manager');
 const { ImapSession } = require('./imap-server');
@@ -61,6 +62,39 @@ function createBridgeServer(config, tlsCredentials) {
 	return createTlsServer(config, tlsCredentials, null);
 }
 
+/**
+ * HTTP sağlık uç noktası.
+ * Clever Cloud gibi platformlar dağıtım öncesi/sonrası 8080'de HTTP bekler.
+ * IMAP/SMTP trafiği bu porttan geçmez; yalnızca "ayakta mı?" sorusuna cevap verir.
+ */
+function startHealthServer(config, state) {
+	const port = config.healthPort;
+	if (!port) return null;
+
+	const server = http.createServer((req, res) => {
+		const body = JSON.stringify({
+			status: 'ok',
+			service: 'cloud-mail-bridge',
+			mode: config.separatePorts ? 'separate-ports' : 'single-port-sni',
+			imap: state.imap ? `${config.imapDomain || 'localhost'}:${state.imap}` : null,
+			smtp: state.smtp ? `${config.smtpDomain || 'localhost'}:${state.smtp}` : null,
+			uptime: Math.floor(process.uptime()),
+		});
+		res.writeHead(200, { 'Content-Type': 'application/json' });
+		res.end(body);
+	});
+
+	server.on('error', (err) => {
+		console.warn(`[health] HTTP sağlık sunucusu başlatılamadı (port ${port}): ${err.message}`);
+	});
+
+	server.listen(port, config.host, () => {
+		console.log(`[boot] Health HTTP listening on ${config.host}:${port}`);
+	});
+
+	return server;
+}
+
 function listen(server, port, host, label) {
 	return new Promise((resolve, reject) => {
 		server.once('error', reject);
@@ -88,6 +122,7 @@ async function main() {
 
 	const smtpEnabled = Boolean(config.smtpDomain) || config.separatePorts;
 	const servers = [];
+	const healthState = { imap: null, smtp: null };
 
 	// ── Ayrı port modu (VPS / serv00): IMAP ve SMTP kendi portlarında ────────
 	if (config.separatePorts) {
@@ -101,6 +136,7 @@ async function main() {
 			`IMAP4rev1 (TLS) → ${config.imapDomain || 'localhost'}`
 		);
 		servers.push(imapServer);
+		healthState.imap = imapPort;
 
 		if (config.smtpPort !== null) {
 			const smtpServer = createTlsServer(config, tlsCredentials, 'smtp');
@@ -111,6 +147,7 @@ async function main() {
 				`SMTP     (TLS) → ${config.smtpDomain || 'localhost'}`
 			);
 			servers.push(smtpServer);
+			healthState.smtp = smtpPort;
 			console.log(`[boot] Outlook: IMAP ${config.imapDomain}:${imapPort} · SMTP ${config.smtpDomain}:${smtpPort}`);
 		}
 
@@ -118,14 +155,20 @@ async function main() {
 	} else {
 		console.log('[boot] Mode: single port with SNI routing');
 		const server = createTlsServer(config, tlsCredentials, null);
-		await listen(
+		const actualPort = await listen(
 			server,
 			config.port,
 			config.host,
 			`IMAP4rev1 (TLS) → ${config.imapDomain || 'localhost'}${smtpEnabled ? ` · SMTP → ${config.smtpDomain}` : ''}`
 		);
 		servers.push(server);
+		healthState.imap = actualPort;
+		if (smtpEnabled) healthState.smtp = actualPort;
 	}
+
+	// ── HTTP sağlık uç noktası (Clever Cloud vb. platformlar için) ───────────
+	const healthServer = startHealthServer(config, healthState);
+	if (healthServer) servers.push(healthServer);
 
 	// ── Sertifika otomatik yenileme (sıcak değişim, kesintisiz) ──────────────
 	const canAutoRenew = config.imapDomain && config.cfApiToken && config.acmeEmail;

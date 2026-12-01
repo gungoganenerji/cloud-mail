@@ -65,6 +65,9 @@ function getConfig() {
 		socketIdleTimeoutMs: Math.max(120000, Number(process.env.SOCKET_IDLE_TIMEOUT_SECONDS || 300) * 1000),
 		// E-021: tek TLS portunda eşzamanlı bağlantı tavanı (IMAP+SMTP ortak).
 		maxConnections: Math.max(1, Number(process.env.MAX_CONNECTIONS || 200)),
+		// HTTP health endpoint. Clever Cloud gibi platformlar dağıtım sırasında
+		// 8080'de HTTP sağlık kontrolü bekler. 0 = kapalı.
+		healthPort: Number(process.env.HEALTH_PORT ?? 8080),
 	};
 }
 

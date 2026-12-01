@@ -180,6 +180,7 @@ npm run preflight   # canlı cloud-mail'e karşı ön kontrol
 | `CLOUD_MAIL_URL` | ✅ | cloud-mail adresiniz (örn. `https://mail.domaininiz.com`) |
 | `IMAP_PORT` | ➖ | **Ayrı port modu.** IMAP portu (örn. `993`) |
 | `SMTP_PORT` | ➖ | **Ayrı port modu.** SMTP portu (örn. `465` veya `587`) |
+| `HEALTH_PORT` | ➖ | HTTP sağlık uç noktası (varsayılan `8080`). Clever Cloud için zorunlu. `0` = kapalı |
 | `IMAP_DOMAIN` | ✅* | IMAP alan adı (SNI yönlendirmesi + sertifika) |
 | `SMTP_DOMAIN` | ➖ | SMTP alan adı. Boşsa SMTP köprüsü kapalıdır |
 | `CF_API_TOKEN` | ✅* | Cloudflare `Zone:DNS:Edit` token (DNS-01 için) |
