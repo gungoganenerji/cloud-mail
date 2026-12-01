@@ -72,14 +72,18 @@ function startHealthServer(config, state) {
 	if (!port) return null;
 
 	const server = http.createServer((req, res) => {
+		const healthy = !state.error;
 		const body = JSON.stringify({
-			status: 'ok',
+			status: healthy ? 'ok' : 'degraded',
 			service: 'cloud-mail-bridge',
 			mode: config.separatePorts ? 'separate-ports' : 'single-port-sni',
 			imap: state.imap ? `${config.imapDomain || 'localhost'}:${state.imap}` : null,
 			smtp: state.smtp ? `${config.smtpDomain || 'localhost'}:${state.smtp}` : null,
+			error: state.error || null,
 			uptime: Math.floor(process.uptime()),
 		});
+		// Clever sağlık kontrolü 200 bekler; sertifika yoksa da 200 dönüp
+		// nedeni gövdede bildiriyoruz ki loglar okunabilsin.
 		res.writeHead(200, { 'Content-Type': 'application/json' });
 		res.end(body);
 	});
@@ -118,8 +122,45 @@ async function main() {
 	console.log('[boot] cloud-mail-bridge starting...');
 	console.log(`[boot] Target cloud-mail: ${config.cloudMailUrl}`);
 
-	let tlsCredentials = await loadTlsCredentials(config);
+	// Sertifika alınamazsa süreç ÖLMEMELİ: platform sağlık kontrolünü geçmeli
+	// ki logları görebilelim. Bu durumda yalnızca HTTP sağlık uç noktası açılır
+	// ve hata nedeni loglanır. Sertifika sonradan alınırsa yeniden denenir.
+	let tlsCredentials = null;
+	let tlsError = null;
+	try {
+		tlsCredentials = await loadTlsCredentials(config);
+	} catch (err) {
+		tlsError = err;
+		console.error(`[cert] Sertifika alınamadı: ${err.message}`);
+		console.error('[cert] Yalnızca HTTP sağlık uç noktası açılacak; IMAP/SMTP devre dışı.');
+	}
 
+	if (!tlsCredentials) {
+		const healthOnly = startHealthServer(config, { imap: null, smtp: null, error: tlsError?.message });
+		if (!healthOnly) {
+			console.error('[fatal] Sertifika yok ve sağlık uç noktası da kapalı; çıkılıyor.');
+			process.exit(1);
+		}
+		// Sertifikayı periyodik olarak yeniden dene; başarılı olunca sunucuları aç.
+		console.log('[boot] Waiting for TLS credentials; retrying every 2 minutes...');
+		const retry = setInterval(async () => {
+			try {
+				const creds = await loadTlsCredentials(config);
+				clearInterval(retry);
+				console.log('[cert] Sertifika alındı; IMAP/SMTP sunucuları başlatılıyor...');
+				await startMailServers(config, creds);
+			} catch (err) {
+				console.warn(`[cert] Yeniden deneme başarısız: ${err.message}`);
+			}
+		}, 2 * 60 * 1000);
+		return;
+	}
+
+	await startMailServers(config, tlsCredentials);
+}
+
+/** IMAP/SMTP sunucularını (ve sağlık uç noktasını) başlatır. */
+async function startMailServers(config, tlsCredentials) {
 	const smtpEnabled = Boolean(config.smtpDomain) || config.separatePorts;
 	const servers = [];
 	const healthState = { imap: null, smtp: null };
